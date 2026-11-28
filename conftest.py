@@ -174,7 +174,9 @@ def mariadb_server() -> Iterator[MariaDBServer]:
 def fresh_mariadb_server(  # pylint: disable=redefined-outer-name
     mariadb_server: MariaDBServer,
 ) -> MariaDBServer:
-    """The shared server with every trace of earlier tests removed. Runs before the
+    """The shared server with earlier tests' connections, databases, users and the
+    rename script's guard procedure removed. It does not undo `SET GLOBAL` or other
+    server-wide settings: a test that changes one must put it back. Runs before the
     test, not after, so a test that fails halfway cannot dirty the next one."""
     name = mariadb_server.name
     connection_ids = _query_column(
