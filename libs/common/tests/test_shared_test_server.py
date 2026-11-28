@@ -1,11 +1,13 @@
 """The shared test server: empty for every test, and set up like production.
 
-The first two tests run in file order: the first leaves everything a test can leave
-behind on the shared server, the second checks that none of it reached it. The last
-checks the server runs with the production database's memory settings."""
+A fixture dirties the shared server the way an earlier test could, and the first test
+checks none of it survives the per-test reset; the second checks the server runs with
+the production database's memory settings."""
 
+import contextlib
 import json
 import subprocess
+from collections.abc import Iterator
 
 import pytest
 from sqlalchemy import Connection, create_engine, text
@@ -16,10 +18,6 @@ from .conftest import MariaDBContainer
 _LEFTOVER_DATABASE = "leftover_database"
 _LEFTOVER_USER = "leftover_user"
 _LEFTOVER_PASSWORD = "leftover"
-
-# Held across tests on purpose: clients that never close their connections, as a pooled
-# client from an earlier test does -- one as root, one as the user that test created.
-_LINGERING: list[Connection] = []
 
 
 def _connect(
@@ -36,21 +34,31 @@ def _connect(
     return engine.connect()
 
 
-def test_a_test_leaves_a_database_a_user_a_procedure_and_a_connection_behind(
-    mariadb_container: MariaDBContainer,
-) -> None:
-    mariadb_container.run_sql(
+@pytest.fixture
+def an_earlier_test_left_things_behind(mariadb_server) -> Iterator[None]:
+    """Dirties the shared server directly, before the per-test reset: a database, a
+    user, the rename script's guard procedure, and clients that never close their
+    connections (as a pooled client does), one as root and one as that user."""
+    server = MariaDBContainer(name=mariadb_server.name, port=mariadb_server.port)
+    server.run_sql(
         f"CREATE DATABASE {_LEFTOVER_DATABASE};"
         f"CREATE USER '{_LEFTOVER_USER}'@'%' IDENTIFIED BY '{_LEFTOVER_PASSWORD}';"
         "CREATE PROCEDURE mysql.rename_database_guard() BEGIN END;"
     )
-    _LINGERING.append(_connect(mariadb_container))
-    _LINGERING.append(_connect(mariadb_container, _LEFTOVER_USER, _LEFTOVER_PASSWORD))
+    lingering = [_connect(server), _connect(server, _LEFTOVER_USER, _LEFTOVER_PASSWORD)]
+    yield
+    for connection in lingering:
+        # The reset has killed these; closing a dead connection may raise.
+        with contextlib.suppress(Exception):
+            connection.close()
 
 
-def test_the_next_test_finds_none_of_it(mariadb_container: MariaDBContainer) -> None:
-    # Run alone (-k, --deselect) this would pass without proving anything.
-    assert _LINGERING, "the test that leaves things behind must run first"
+# pytest sets up usefixtures fixtures before a test's own arguments, so the server is
+# dirtied before mariadb_container's reset runs.
+@pytest.mark.usefixtures("an_earlier_test_left_things_behind")
+def test_a_test_finds_nothing_an_earlier_test_left_behind(
+    mariadb_container: MariaDBContainer,
+) -> None:
     with _connect(mariadb_container) as connection:
         databases = set(connection.execute(text("SHOW DATABASES")).scalars())
         users = set(connection.execute(text("SELECT user FROM mysql.user")).scalars())

@@ -85,9 +85,10 @@ production `memory.cnf`.
   `--memory-swap 512m`, `MALLOC_ARENA_MAX=2` and the `memory.cnf` mount. The run ends
   with exactly one `docker rm -fv` of that container. A `docker run` that exits
   non-zero, or times out, still leads to removal, and the probe test fails in setup.
-- **Real-container seam, inside the normal suite.** One test leaves a database, a
-  user, an open connection and the guard procedure behind. The next test in the same
-  module asserts that the server has none of them. A third test checks `docker
+- **Real-container seam, inside the normal suite.** A fixture leaves a database, a
+  user, open connections (as root and as that user) and the guard procedure on the
+  shared server before the per-test reset runs; the test it is applied to asserts the
+  server has none of them, so it can run on its own. A second test checks `docker
   inspect` (memory limit and memory+swap both 512 MB, `MALLOC_ARENA_MAX=2` in the
   env) and that `@@key_buffer_size` is 8 MB, which proves `memory.cnf` was read. On a
   kernel without the memory cgroup docker discards the cap, so that one assertion
