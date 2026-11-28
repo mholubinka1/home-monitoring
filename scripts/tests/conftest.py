@@ -17,7 +17,7 @@ import pytest
 _ROOT_PASSWORD = "test-root-password"
 
 # CI runs on the Pi itself, which answers Docker slowly under memory pressure: 10 s
-# timed out `docker info` and `docker logs` there and errored the real-database tests.
+# timed out `docker info` there and errored the real-database tests.
 _DOCKER_COMMAND_TIMEOUT_SECONDS = 60
 
 TABLES = [
@@ -88,6 +88,6 @@ def run_sql(
 
 
 @pytest.fixture
-def mariadb_container(fresh_mariadb_server):
+def mariadb_container(fresh_mariadb_server) -> str:
     """The shared, freshly reset MariaDB container's name."""
     return fresh_mariadb_server.name

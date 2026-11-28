@@ -48,7 +48,6 @@ def _remove_container(name: str) -> None:
 def _run_sql(
     container_name: str,
     sql_text: str,
-    database: str | None = None,
     force: bool = False,
 ) -> subprocess.CompletedProcess:
     argv = [
@@ -62,8 +61,6 @@ def _run_sql(
     ]
     if force:
         argv.append("--force")
-    if database is not None:
-        argv.append(database)
     return subprocess.run(
         argv,
         input=sql_text,
