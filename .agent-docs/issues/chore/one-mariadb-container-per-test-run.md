@@ -44,7 +44,7 @@ read-only.
 
 ### Acceptance criteria
 
-- [ ] Given the test run starts its server, when docker is asked to run it, then the command carries `--memory 512m`, `--memory-swap 512m`, `MALLOC_ARENA_MAX=2` and the read-only memory.cnf mount.
-- [ ] Given the real test server is running, when it is inspected, then its memory limit and memory+swap limit are both 512 MB, its env has `MALLOC_ARENA_MAX=2`, and `@@key_buffer_size` is 8 MB.
+- [x] Given the test run starts its server, when docker is asked to run it, then the command carries `--memory 512m`, `--memory-swap 512m`, `MALLOC_ARENA_MAX=2` and the read-only memory.cnf mount.
+- [x] Given the real test server is running, when it is inspected, then its memory limit and memory+swap limit are both 512 MB, its env has `MALLOC_ARENA_MAX=2`, and `@@key_buffer_size` is 8 MB.
 
 ---

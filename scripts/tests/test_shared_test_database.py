@@ -250,3 +250,31 @@ def test_without_docker_the_real_database_tests_are_skipped_not_failed(
     assert child.returncode == 0, f"a run without docker must not fail:\n{output}"
     assert "3 skipped" in child.stdout, f"expected the three probes skipped:\n{output}"
     assert not _started_containers(calls), f"nothing may be started, got {calls}"
+
+
+def _option_values(words: list[str], option: str) -> list[str]:
+    """Every value given for `option`, as `--opt value` or `--opt=value`."""
+    values = [words[i + 1] for i, word in enumerate(words[:-1]) if word == option]
+    values += [word.split("=", 1)[1] for word in words if word.startswith(f"{option}=")]
+    return values
+
+
+def test_the_test_server_runs_with_the_production_database_memory_settings(
+    tmp_path: Path,
+) -> None:
+    _, calls = _run_against_fake_docker(tmp_path, _THREE_PROBES)
+
+    runs = [words for words in calls if words[:1] == ["run"]]
+    assert len(runs) == 1, f"expected one docker run, got {calls}"
+    run = runs[0]
+    assert _option_values(run, "--memory") == ["512m"], f"512 MB cap missing: {run}"
+    assert _option_values(run, "--memory-swap") == [
+        "512m"
+    ], f"no-swap cap missing: {run}"
+    env = _option_values(run, "-e") + _option_values(run, "--env")
+    assert "MALLOC_ARENA_MAX=2" in env, f"MALLOC_ARENA_MAX=2 missing: {run}"
+    mounts = _option_values(run, "-v") + _option_values(run, "--volume")
+    assert any(
+        mount.endswith("/data/mariadb/memory.cnf:/etc/mysql/conf.d/memory.cnf:ro")
+        for mount in mounts
+    ), f"production memory.cnf must be mounted read-only into conf.d: {run}"

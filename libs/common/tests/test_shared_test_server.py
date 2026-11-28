@@ -1,8 +1,13 @@
-"""Every real-database test starts from an empty server, though the run shares one.
+"""The shared test server: empty for every test, and set up like production.
 
-The two tests below run in file order: the first leaves everything a test can leave
-behind on the shared server, the second checks that none of it reached it."""
+The first two tests run in file order: the first leaves everything a test can leave
+behind on the shared server, the second checks that none of it reached it. The last
+checks the server runs with the production database's memory settings."""
 
+import json
+import subprocess
+
+import pytest
 from sqlalchemy import Connection, create_engine, text
 from sqlalchemy.pool import NullPool
 
@@ -59,3 +64,40 @@ def test_the_next_test_finds_none_of_it(mariadb_container: MariaDBContainer) -> 
     assert _LEFTOVER_USER not in users
     assert procedures == 0, "the rename script's guard procedure was left behind"
     assert other_connections == 0, "an earlier test's connection is still open"
+
+
+_512_MB = 512 * 1024 * 1024
+_8_MB = 8 * 1024 * 1024
+
+
+def _docker(*args: str) -> str:
+    return subprocess.run(
+        ["docker", *args], capture_output=True, text=True, check=True, timeout=60
+    ).stdout.strip()
+
+
+def test_the_shared_server_runs_with_the_production_database_memory_settings(
+    mariadb_container: MariaDBContainer,
+) -> None:
+    env = json.loads(
+        _docker("inspect", "-f", "{{json .Config.Env}}", mariadb_container.name)
+    )
+    with _connect(mariadb_container) as connection:
+        key_buffer_size = connection.execute(
+            text("SELECT @@key_buffer_size")
+        ).scalar_one()
+    assert "MALLOC_ARENA_MAX=2" in env
+    assert key_buffer_size == _8_MB, "production memory.cnf was not read"
+
+    memory, memory_swap = _docker(
+        "inspect",
+        "-f",
+        "{{.HostConfig.Memory}} {{.HostConfig.MemorySwap}}",
+        mariadb_container.name,
+    ).split()
+    if memory == "0" and _docker("info", "-f", "{{.MemoryLimit}}") == "false":
+        pytest.skip(
+            "this kernel has no memory cgroup, so docker discards the 512 MB cap "
+            "(as it does for the production database)"
+        )
+    assert (int(memory), int(memory_swap)) == (_512_MB, _512_MB)

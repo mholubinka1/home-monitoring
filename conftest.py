@@ -10,6 +10,7 @@ import time
 import uuid
 from collections.abc import Iterator
 from dataclasses import dataclass, field
+from pathlib import Path
 
 import pytest
 
@@ -18,6 +19,8 @@ _ROOT_PASSWORD = "test-root-password"
 
 # CI runs on the Pi itself, which answers Docker slowly under memory pressure.
 _DOCKER_COMMAND_TIMEOUT_SECONDS = 60
+
+_MEMORY_CNF = Path(__file__).resolve().parent / "data" / "mariadb" / "memory.cnf"
 
 _SYSTEM_DATABASES = {"information_schema", "mysql", "performance_schema", "sys"}
 
@@ -139,6 +142,15 @@ def mariadb_server() -> Iterator[MariaDBServer]:
                 name,
                 "-e",
                 f"MARIADB_ROOT_PASSWORD={_ROOT_PASSWORD}",
+                # The production database's limits, as in deployments/mariadb/docker-compose.yml.
+                "--memory",
+                "512m",
+                "--memory-swap",
+                "512m",
+                "-e",
+                "MALLOC_ARENA_MAX=2",
+                "-v",
+                f"{_MEMORY_CNF}:/etc/mysql/conf.d/memory.cnf:ro",
                 "-p",
                 "127.0.0.1::3306",
                 "mariadb:latest",
