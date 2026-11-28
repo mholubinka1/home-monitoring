@@ -1,6 +1,8 @@
 """One MariaDB container per test run, shared by every test package.
 
-Stdlib and pytest only, so this file works when copied alone into another directory.
+Stdlib and pytest only, so the fake-docker tests can run a copy of it on its own. A
+real container also needs data/mariadb/memory.cnf beside it; without it docker would
+silently mount an empty directory, which test_shared_test_server.py catches.
 `mariadb_server` starts the container once; `fresh_mariadb_server` resets it before each
 test that takes it."""
 
@@ -181,7 +183,9 @@ def fresh_mariadb_server(  # pylint: disable=redefined-outer-name
     connection_ids = _query_column(
         name,
         "SELECT id FROM information_schema.processlist "
-        "WHERE user = 'root' AND id <> CONNECTION_ID();",
+        # Every client, whichever user it logged in as; never the server's own threads.
+        "WHERE id <> CONNECTION_ID() "
+        "AND user NOT IN ('system user', 'event_scheduler');",
     )
     # A connection can end between the query and its KILL; --force keeps the client going
     # past that "Unknown thread id" error, which is the only failure ignored here.

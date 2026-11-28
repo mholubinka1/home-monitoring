@@ -68,6 +68,8 @@ production `memory.cnf`.
   `scripts/tests/test_container_cleanup.py`) become one module in scripts/tests that
   drives the root conftest. It checks the removal command through the fake docker's
   log, so both packages' `remove_mariadb_container` fixtures go.
+- **Bandit.** The pre-commit bandit hook already skips test code under `tests/`; its
+  exclude also names the repo-root `conftest.py`, which is test code too.
 - **Leaked-container sweep.** The composite action's name pattern becomes
   `^mariadb-test-[0-9a-f]{8}$`. The build job's disk-guard hint names the new prefix.
   The sweep test reads the generated name from the root conftest instead of the two
@@ -87,7 +89,9 @@ production `memory.cnf`.
   user, an open connection and the guard procedure behind. The next test in the same
   module asserts that the server has none of them. A third test checks `docker
   inspect` (memory limit and memory+swap both 512 MB, `MALLOC_ARENA_MAX=2` in the
-  env) and that `@@key_buffer_size` is 8 MB, which proves `memory.cnf` was read.
+  env) and that `@@key_buffer_size` is 8 MB, which proves `memory.cnf` was read. On a
+  kernel without the memory cgroup docker discards the cap, so that one assertion
+  skips there, saying why; the env and `memory.cnf` checks still run.
 - The 65 existing real-database tests are unchanged and are the regression check.
 - The existing sweep tests (`test_leaked_container_cleanup.py`) and workflow
   structure tests (`test_ci_workflows.py`) keep passing with the new name.

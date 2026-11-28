@@ -15,16 +15,21 @@ from .conftest import MariaDBContainer
 
 _LEFTOVER_DATABASE = "leftover_database"
 _LEFTOVER_USER = "leftover_user"
+_LEFTOVER_PASSWORD = "leftover"
 
-# Held across tests on purpose: a client that never closes its connection, as a pooled
-# client from an earlier test does.
+# Held across tests on purpose: clients that never close their connections, as a pooled
+# client from an earlier test does -- one as root, one as the user that test created.
 _LINGERING: list[Connection] = []
 
 
-def _connect(container: MariaDBContainer) -> Connection:
+def _connect(
+    container: MariaDBContainer,
+    user: str | None = None,
+    password: str | None = None,
+) -> Connection:
     settings = container.settings_for("mysql")
     engine = create_engine(
-        f"mysql+pymysql://{settings.username}:{settings.password}"
+        f"mysql+pymysql://{user or settings.username}:{password or settings.password}"
         f"@{settings.host}:{settings.port}/",
         poolclass=NullPool,
     )
@@ -36,13 +41,16 @@ def test_a_test_leaves_a_database_a_user_a_procedure_and_a_connection_behind(
 ) -> None:
     mariadb_container.run_sql(
         f"CREATE DATABASE {_LEFTOVER_DATABASE};"
-        f"CREATE USER '{_LEFTOVER_USER}'@'%' IDENTIFIED BY 'leftover';"
+        f"CREATE USER '{_LEFTOVER_USER}'@'%' IDENTIFIED BY '{_LEFTOVER_PASSWORD}';"
         "CREATE PROCEDURE mysql.rename_database_guard() BEGIN END;"
     )
     _LINGERING.append(_connect(mariadb_container))
+    _LINGERING.append(_connect(mariadb_container, _LEFTOVER_USER, _LEFTOVER_PASSWORD))
 
 
 def test_the_next_test_finds_none_of_it(mariadb_container: MariaDBContainer) -> None:
+    # Run alone (-k, --deselect) this would pass without proving anything.
+    assert _LINGERING, "the test that leaves things behind must run first"
     with _connect(mariadb_container) as connection:
         databases = set(connection.execute(text("SHOW DATABASES")).scalars())
         users = set(connection.execute(text("SELECT user FROM mysql.user")).scalars())
@@ -56,7 +64,8 @@ def test_the_next_test_finds_none_of_it(mariadb_container: MariaDBContainer) -> 
         other_connections = connection.execute(
             text(
                 "SELECT COUNT(*) FROM information_schema.processlist "
-                "WHERE user = 'root' AND id <> CONNECTION_ID()"
+                "WHERE id <> CONNECTION_ID() "
+                "AND user NOT IN ('system user', 'event_scheduler')"
             )
         ).scalar_one()
 
