@@ -1,9 +1,6 @@
 import logging
-import shutil
 import subprocess
-import time
-import uuid
-from collections.abc import Callable, Iterator
+from collections.abc import Iterator
 from dataclasses import dataclass
 
 import pytest
@@ -23,35 +20,12 @@ def _reset_local_timezone() -> Iterator[None]:
     set_local_timezone(DEFAULT_TIMEZONE)
 
 
-# Passed on the CLI below, unlike the retired RENAME_RUNBOOK.md's real credentials (which go
-# through MYSQL_PWD instead to stay out of `ps`/shell history) -- that risk doesn't
-# apply here: this is a non-secret, hardcoded password confined to a throwaway,
-# `--rm`, uniquely-named container never reachable off the test host. Mirrors
-# scripts/tests/conftest.py's own fixture, duplicated rather than shared since
-# libs/common has no dependency on scripts/.
+# Must match the password the repo-root conftest.py starts the shared container with.
+# Duplicated rather than imported: under --import-mode=importlib a conftest is not
+# importable by name, and the root conftest must also work when copied alone.
 _ROOT_PASSWORD = "test-root-password"
 
-# CI runs on the Pi itself, which answers Docker slowly under memory pressure: 10 s
-# timed out `docker info` and `docker logs` there and errored the real-database tests.
 _DOCKER_COMMAND_TIMEOUT_SECONDS = 60
-
-
-def _docker_available() -> bool:
-    if shutil.which("docker") is None:
-        return False
-    result = subprocess.run(
-        ["docker", "info"],
-        capture_output=True,
-        timeout=_DOCKER_COMMAND_TIMEOUT_SECONDS,
-        check=False,
-    )
-    return result.returncode == 0
-
-
-def _remove_container(name: str) -> None:
-    """Force-remove the container and its volumes: the mariadb image declares an
-    anonymous /var/lib/mysql volume that a bare `rm -f` (even with `--rm`) leaks."""
-    subprocess.run(["docker", "rm", "-fv", name], capture_output=True, check=False)
 
 
 def _run_sql(
@@ -80,41 +54,6 @@ def _run_sql(
         timeout=_DOCKER_COMMAND_TIMEOUT_SECONDS,
         check=False,
     )
-
-
-def _wait_for_real_server(container_name: str, timeout_seconds: float = 60) -> None:
-    """mariadb:latest's entrypoint briefly starts an internal setup server before
-    the real one -- "ready for connections" appears in the container's logs
-    twice. A bare connectivity check alone can catch the setup server's brief
-    window; the log-count check disambiguates which "ready" this is."""
-    deadline = time.monotonic() + timeout_seconds
-    while time.monotonic() < deadline:
-        logs = subprocess.run(
-            ["docker", "logs", container_name],
-            capture_output=True,
-            text=True,
-            timeout=_DOCKER_COMMAND_TIMEOUT_SECONDS,
-            check=False,
-        )
-        ready_count = logs.stdout.count("ready for connections") + logs.stderr.count(
-            "ready for connections"
-        )
-        if ready_count >= 2 and _run_sql(container_name, "SELECT 1;").returncode == 0:
-            return
-        time.sleep(1)
-    raise RuntimeError(f"MariaDB container {container_name} never became ready")
-
-
-def _published_port(container_name: str) -> int:
-    result = subprocess.run(
-        ["docker", "port", container_name, "3306/tcp"],
-        capture_output=True,
-        text=True,
-        timeout=_DOCKER_COMMAND_TIMEOUT_SECONDS,
-        check=True,
-    )
-    # e.g. "0.0.0.0:54321\n" -- take the last line in case IPv4 and IPv6 both print.
-    return int(result.stdout.strip().splitlines()[-1].rsplit(":", 1)[-1])
 
 
 @dataclass
@@ -177,51 +116,11 @@ class MariaDBContainer:
 
 
 @pytest.fixture
-def mariadb_container() -> Iterator[MariaDBContainer]:
-    """Start a throwaway MariaDB container with its port published to localhost
-    (needed for a real pymysql connection, unlike scripts/tests/conftest.py's
-    docker-exec-only fixture), yield it, and always tear it down.
-
-    Skips (not fails) when docker isn't available -- these tests exercise
-    real MySQL/MariaDB schema-qualification semantics through the seam they
-    actually operate on, not mocks, but a missing docker daemon shouldn't
-    break `pytest` for contributors who don't have it.
-    """
-    if not _docker_available():
-        pytest.skip("docker is not available in this environment")
-    name = f"common-schema-test-{uuid.uuid4().hex[:8]}"
-    # `docker run` is inside the try: if it times out or errors after the daemon has
-    # created the container, teardown must still remove it (and its anonymous volume).
-    try:
-        subprocess.run(
-            [
-                "docker",
-                "run",
-                "-d",
-                "--rm",
-                "--name",
-                name,
-                "-e",
-                f"MARIADB_ROOT_PASSWORD={_ROOT_PASSWORD}",
-                "-p",
-                "127.0.0.1::3306",
-                "mariadb:latest",
-            ],
-            capture_output=True,
-            check=True,
-            timeout=_DOCKER_COMMAND_TIMEOUT_SECONDS,
-        )
-        _wait_for_real_server(name)
-        yield MariaDBContainer(name=name, port=_published_port(name))
-    finally:
-        _remove_container(name)
-
-
-@pytest.fixture
-def remove_mariadb_container() -> Callable[[str], None]:
-    """Expose the fixture's teardown helper so docker-free tests can exercise it
-    (conftest functions can't be imported by test modules here)."""
-    return _remove_container
+def mariadb_container(fresh_mariadb_server) -> MariaDBContainer:
+    """The shared, freshly reset MariaDB server, as the container helper."""
+    return MariaDBContainer(
+        name=fresh_mariadb_server.name, port=fresh_mariadb_server.port
+    )
 
 
 # The database these container-backed tests configure MariaDBClientBase

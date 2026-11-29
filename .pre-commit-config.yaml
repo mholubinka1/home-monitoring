@@ -84,7 +84,9 @@ repos:
       - id: bandit
         args: ["-c", "pyproject.toml"]
         additional_dependencies: ["bandit[toml]"]
-        exclude: (^|/)tests/
+        # Test code only: the tests/ dirs, and the repo-root conftest.py that starts
+        # the test run's MariaDB container.
+        exclude: (^|/)tests/|^conftest\.py$
   - repo: https://github.com/gitleaks/gitleaks
     rev: v8.30.0
     hooks:

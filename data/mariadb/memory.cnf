@@ -3,7 +3,8 @@
 # Copy this file to containers/home-monitoring-db/config/memory.cnf on the host
 # (/mnt/media/pi-media/containers/home-monitoring-db/config/memory.cnf).
 # deployments/mariadb/docker-compose.yml mounts it read-only into
-# /etc/mysql/conf.d/.
+# /etc/mysql/conf.d/. The test run's MariaDB container (the repo-root conftest.py)
+# mounts this same file, so the tests run against the production config.
 #
 # The database holds ~22 MB of data on a 3.8 GB Raspberry Pi shared with other
 # services, so the server defaults are sized far too large. These two buffers are

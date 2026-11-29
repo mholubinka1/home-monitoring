@@ -21,10 +21,8 @@ import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
 ACTION = ROOT / ".github" / "actions" / "remove-leaked-test-containers" / "action.yml"
-FIXTURE_CONFTESTS = [
-    ROOT / "libs" / "common" / "tests" / "conftest.py",
-    ROOT / "scripts" / "tests" / "conftest.py",
-]
+# The one fixture that starts a MariaDB container, shared by every test package.
+SERVER_CONFTEST = ROOT / "conftest.py"
 
 # Records every call. `ps` lists the containers in the $FAKE_STATE file; `rm` removes its
 # arguments from that file, except any named in $FAKE_STUCK (space separated), which stay
@@ -75,15 +73,15 @@ exit 0
 PRODUCTION_AND_LOOKALIKES = [
     "home-monitoring-db",
     "octopus-app",
-    "my-common-schema-test-0d0fb3e1",  # a prefix on the name is not ours
-    "common-schema-test-0d0fb3e1-old",  # nor is a suffix
-    "common-schema-test-xyz",  # nor a non-hex id
-    "rename-script-test-",  # nor an empty id
-    "common-schema-test-0d0fb3e",  # nor a 7-character id
-    "common-schema-test-0d0fb3e1f",  # nor a 9-character id
-    "common-schema-test-0D0FB3E1",  # nor uppercase hex (uuid hex is lowercase)
-    "common-schema-test-0d0fb3eg",  # nor 8 characters that are not all hex
-    "rename-script-test-zzzzzzzz",
+    "my-mariadb-test-0d0fb3e1",  # a prefix on the name is not ours
+    "mariadb-test-0d0fb3e1-old",  # nor is a suffix
+    "mariadb-test-xyz",  # nor a non-hex id
+    "mariadb-test-",  # nor an empty id
+    "mariadb-test-0d0fb3e",  # nor a 7-character id
+    "mariadb-test-0d0fb3e1f",  # nor a 9-character id
+    "mariadb-test-0D0FB3E1",  # nor uppercase hex (uuid hex is lowercase)
+    "mariadb-test-0d0fb3eg",  # nor 8 characters that are not all hex
+    "mariadb-test-zzzzzzzz",
 ]
 
 
@@ -140,9 +138,9 @@ def test_leaked_test_containers_are_removed_with_their_volumes_and_nothing_else(
     tmp_path: Path,
 ) -> None:
     leaked = [
-        "common-schema-test-0d0fb3e1",
-        "rename-script-test-20820b0c",
-        "common-schema-test-a85c2b7a",
+        "mariadb-test-0d0fb3e1",
+        "mariadb-test-20820b0c",
+        "mariadb-test-a85c2b7a",
     ]
 
     result, calls = _run_sweep(tmp_path, PRODUCTION_AND_LOOKALIKES + leaked)
@@ -161,7 +159,7 @@ def test_leaked_test_containers_are_removed_with_their_volumes_and_nothing_else(
 
 
 def test_the_sweep_only_lists_and_removes_containers(tmp_path: Path) -> None:
-    _, calls = _run_sweep(tmp_path, ["common-schema-test-0d0fb3e1"])
+    _, calls = _run_sweep(tmp_path, ["mariadb-test-0d0fb3e1"])
 
     assert {call.split()[0] for call in calls} == {
         "ps",
@@ -184,7 +182,7 @@ def test_a_clean_runner_makes_no_removal_and_passes(tmp_path: Path) -> None:
 def test_an_unreachable_docker_daemon_warns_and_does_not_fail_the_job(
     tmp_path: Path,
 ) -> None:
-    result, calls = _run_sweep(tmp_path, ["common-schema-test-0d0fb3e1"], ps_fails=True)
+    result, calls = _run_sweep(tmp_path, ["mariadb-test-0d0fb3e1"], ps_fails=True)
 
     assert result.returncode == 0, result.stdout + result.stderr
     assert "::warning::" in result.stdout
@@ -198,7 +196,7 @@ def test_an_unreachable_docker_daemon_warns_and_does_not_fail_the_job(
 def test_a_failed_removal_warns_naming_what_is_left_and_does_not_fail_the_job(
     tmp_path: Path,
 ) -> None:
-    removed, stuck = "common-schema-test-0d0fb3e1", "rename-script-test-20820b0c"
+    removed, stuck = "mariadb-test-0d0fb3e1", "mariadb-test-20820b0c"
 
     result, _ = _run_sweep(tmp_path, [removed, stuck], stuck=[stuck])
 
@@ -219,7 +217,7 @@ def test_a_failed_removal_whose_recheck_also_fails_names_every_container_it_trie
 ) -> None:
     # If the second listing fails there is no way to know what is left, so the warning
     # falls back to everything the sweep tried to remove rather than saying nothing.
-    leaked = ["common-schema-test-0d0fb3e1", "rename-script-test-20820b0c"]
+    leaked = ["mariadb-test-0d0fb3e1", "mariadb-test-20820b0c"]
 
     result, _ = _run_sweep(tmp_path, leaked, stuck=leaked[:1], ps_fails_after=1)
 
@@ -238,7 +236,7 @@ def test_a_container_that_exits_by_itself_before_removal_is_not_blamed_on_the_op
     # A `--rm` test container can finish between the sweep's listing and its removal;
     # `docker rm` then fails with "No such container". Nothing is left, so the sweep must
     # not tell the operator to go and remove a container that no longer exists.
-    gone, stuck = "common-schema-test-0d0fb3e1", "rename-script-test-20820b0c"
+    gone, stuck = "mariadb-test-0d0fb3e1", "mariadb-test-20820b0c"
 
     result, _ = _run_sweep(tmp_path, [gone, stuck], vanishes=gone, stuck=[stuck])
 
@@ -255,7 +253,7 @@ def test_a_container_that_exits_by_itself_before_removal_is_not_blamed_on_the_op
 def test_when_every_container_exited_by_itself_there_is_nothing_to_warn_about(
     tmp_path: Path,
 ) -> None:
-    gone = "common-schema-test-0d0fb3e1"
+    gone = "mariadb-test-0d0fb3e1"
 
     result, _ = _run_sweep(tmp_path, [gone], vanishes=gone)
 
@@ -272,26 +270,25 @@ def _sweep_pattern() -> "re.Pattern[str]":
     return re.compile(match.group(1))
 
 
-def test_the_sweep_matches_the_names_the_test_fixtures_really_generate() -> None:
-    # The two MariaDB fixtures name their container f"<prefix>-{uuid4().hex[:N]}". If a
-    # fixture is renamed and the sweep is not, the sweep silently matches nothing and
-    # every other test here still passes -- so tie the sweep to the fixtures' source.
+def test_the_sweep_matches_the_name_the_test_server_fixture_really_generates() -> None:
+    # The server fixture names its container f"<prefix>-{uuid4().hex[:N]}". If it is
+    # renamed and the sweep is not, the sweep silently matches nothing and every other
+    # test here still passes -- so tie the sweep to the fixture's source.
     pattern = _sweep_pattern()
     build_workflow = yaml.safe_load(
         (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
     )
     guard_script = build_workflow["jobs"]["build"]["steps"][0]["run"]
-    for conftest in FIXTURE_CONFTESTS:
-        source = conftest.read_text(encoding="utf-8")
-        match = re.search(
-            r'name = f"([a-z-]+-test)-\{uuid\.uuid4\(\)\.hex\[:(\d+)\]\}"', source
-        )
-        assert match, f"{conftest} no longer builds its container name this way"
-        generated = f"{match.group(1)}-{'0123456789abcdef'[: int(match.group(2))]}"
-        assert pattern.match(
-            generated
-        ), f"the sweep would not remove {conftest.parent.parent.name}'s container {generated!r}"
-        assert match.group(1) in guard_script, (
-            f"the disk guard's hint for finding leaked containers no longer mentions "
-            f"{match.group(1)!r}, the prefix {conftest.parent.parent.name}'s fixture uses"
-        )
+    source = SERVER_CONFTEST.read_text(encoding="utf-8")
+    match = re.search(
+        r'name = f"([a-z-]+-test)-\{uuid\.uuid4\(\)\.hex\[:(\d+)\]\}"', source
+    )
+    assert match, f"{SERVER_CONFTEST} no longer builds its container name this way"
+    generated = f"{match.group(1)}-{'0123456789abcdef'[: int(match.group(2))]}"
+    assert pattern.match(
+        generated
+    ), f"the sweep would not remove the test server's container {generated!r}"
+    assert match.group(1) in guard_script, (
+        f"the disk guard's hint for finding leaked containers no longer mentions "
+        f"{match.group(1)!r}, the prefix the test server's container uses"
+    )
