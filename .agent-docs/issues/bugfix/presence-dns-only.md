@@ -1,3 +1,5 @@
+> Work complete — PR ready to merge.
+
 # Issues: bugfix/presence-dns-only
 
 ## Presence decides from DNS lookups only
