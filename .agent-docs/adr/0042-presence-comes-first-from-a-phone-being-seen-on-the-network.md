@@ -1,5 +1,5 @@
 ---
-status: accepted
+status: superseded by ADR-0043
 ---
 
 # Presence comes first from a phone being seen on the network, with DNS as the fallback
