@@ -2,17 +2,19 @@ import logging
 from datetime import UTC, datetime, timedelta
 
 import pytest
+import responses
 
 from hive_app.common.config import PiholeSettings, PresenceSettings
 from hive_app.data.mysql import model
 from hive_app.data.mysql.client import MariaDBClient
-from hive_app.data.pihole import PiholeDevice, PiholeError
+from hive_app.data.pihole import PiholeApiSource, PiholeDevice, PiholeError
 from hive_app.data.presence import PresenceRetriever
 
 NOW = datetime(2026, 11, 17, 12, 0, tzinfo=UTC)
 RANDOMISED_MAC = "c2:00:00:00:00:01"
 FACTORY_MAC = "c0:00:00:00:00:01"
 PASSWORD = "secret"
+PIHOLE_URL = "http://pihole.example.lan"
 
 
 class FakePiholeSource:
@@ -28,28 +30,19 @@ class FakePiholeSource:
 
 def _settings(**overrides: list[str]) -> PresenceSettings:
     return PresenceSettings(
-        pihole=PiholeSettings(url="http://pihole.example.lan", password=PASSWORD),
+        pihole=PiholeSettings(url=PIHOLE_URL, password=PASSWORD),
         **overrides,
     )
 
 
 def _device(
-    hostname: str,
-    hwaddr: str = RANDOMISED_MAC,
-    minutes_ago: float = 1,
-    seen_minutes_ago: float | None = None,
+    hostname: str, hwaddr: str = RANDOMISED_MAC, minutes_ago: float = 1
 ) -> PiholeDevice:
-    """A device whose last DNS lookup was `minutes_ago`, last seen on the network
-    `seen_minutes_ago` (never, when None)."""
+    """A device whose last DNS lookup was `minutes_ago`."""
     return PiholeDevice(
         hwaddr=hwaddr,
         hostnames=[hostname],
         last_query=NOW - timedelta(minutes=minutes_ago),
-        last_seen=(
-            None
-            if seen_minutes_ago is None
-            else NOW - timedelta(minutes=seen_minutes_ago)
-        ),
     )
 
 
@@ -133,47 +126,58 @@ def test_a_lookup_exactly_at_the_dns_window_still_counts_but_one_second_later_do
     assert _open_state(mariadb_client) == "no_one_home"
 
 
-def test_a_phone_seen_on_the_network_is_home_without_dns_lookups(
-    mariadb_client: MariaDBClient,
-) -> None:
-    # Given a phone last seen on the network 1 minute ago, with no DNS lookup for an
-    # hour (its data going over mobile while it stays on Wi-Fi)
-    _refresh(
-        mariadb_client, [_device("Alex-s-Phone", minutes_ago=60, seen_minutes_ago=1)]
-    )
-
-    assert _open_state(mariadb_client) == "someone_home"
-
-
-def test_a_recent_dns_lookup_keeps_a_phone_home_when_last_seen_is_older(
+def test_one_phone_with_a_recent_lookup_keeps_someone_home_while_another_is_quiet(
     mariadb_client: MariaDBClient,
 ) -> None:
     _refresh(
-        mariadb_client, [_device("Alex-s-Phone", minutes_ago=5, seen_minutes_ago=3)]
+        mariadb_client,
+        [
+            _device("Alex-s-Phone", minutes_ago=11),
+            _device("Sam-s-Phone", hwaddr="c2:00:00:00:00:02", minutes_ago=1),
+        ],
     )
 
-    assert _open_state(mariadb_client) == "someone_home"
+    periods = _periods(mariadb_client)
+    assert [(p.state, p.phones_seen) for p in periods] == [("someone_home", 1)]
 
 
-def test_a_phone_failing_both_windows_is_not_home(
+@responses.activate
+def test_a_phone_pihole_still_shows_as_last_seen_is_away_after_ten_quiet_minutes(
     mariadb_client: MariaDBClient,
 ) -> None:
-    # Given a phone last seen 3 minutes ago (over 2) and a lookup 11 minutes ago
-    # (over 10)
-    _refresh(
-        mariadb_client, [_device("Alex-s-Phone", minutes_ago=11, seen_minutes_ago=3)]
+    # Given Pi-hole reports a phone last seen on the network this minute, but its
+    # last DNS lookup was 11 minutes ago (a phone that has left: Pi-hole's
+    # last-seen time stays fresh after it goes)
+    responses.add(
+        responses.POST,
+        f"{PIHOLE_URL}/api/auth",
+        json={"session": {"sid": "session-one"}},
     )
-
-    assert _open_state(mariadb_client) == "no_one_home"
-
-
-def test_a_device_that_is_not_a_phone_does_not_count_when_seen(
-    mariadb_client: MariaDBClient,
-) -> None:
-    _refresh(
-        mariadb_client, [_device("Galaxy-Tab-S9", minutes_ago=60, seen_minutes_ago=0)]
+    responses.add(
+        responses.GET,
+        f"{PIHOLE_URL}/api/network/devices",
+        json={
+            "devices": [
+                {
+                    "hwaddr": RANDOMISED_MAC,
+                    "lastQuery": int((NOW - timedelta(minutes=11)).timestamp()),
+                    "ips": [
+                        {
+                            "ip": "192.0.2.10",
+                            "name": "Alex-s-Phone",
+                            "lastSeen": int(NOW.timestamp()),
+                        }
+                    ],
+                }
+            ]
+        },
     )
+    source = PiholeApiSource(PiholeSettings(url=PIHOLE_URL, password=PASSWORD))
 
+    # When presence refreshes
+    PresenceRetriever(source, mariadb_client, _settings()).refresh(NOW)
+
+    # Then a No One Is Home period opens
     assert _open_state(mariadb_client) == "no_one_home"
 
 
@@ -306,19 +310,3 @@ def test_a_transition_is_logged_with_the_phone_count_and_no_hostname_at_info(
 
     assert "someone_home (1 phone(s) active)" in caplog.text
     assert "Alex-s-Phone" not in caplog.text
-
-
-def test_last_seen_exactly_at_the_window_counts_but_one_second_later_does_not(
-    mariadb_client: MariaDBClient,
-) -> None:
-    # Given an old lookup, so only last seen can make the phone home
-    _refresh(
-        mariadb_client, [_device("Alex-s-Phone", minutes_ago=60, seen_minutes_ago=2)]
-    )
-    assert _open_state(mariadb_client) == "someone_home"
-
-    _refresh(
-        mariadb_client,
-        [_device("Alex-s-Phone", minutes_ago=60, seen_minutes_ago=2 + 1 / 60)],
-    )
-    assert _open_state(mariadb_client) == "no_one_home"
