@@ -1,5 +1,5 @@
 ---
-status: partly superseded by ADR-0042 (presence now comes first from network last-seen, DNS as the fallback)
+status: partly superseded by ADR-0043 (presence comes only from DNS lookups within dns_minutes, replacing the 30-minute Away Delay)
 ---
 
 # Presence comes from phones' DNS activity in Pi-hole and fails safe to home

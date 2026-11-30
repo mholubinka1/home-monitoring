@@ -1,4 +1,6 @@
 > Work complete — PR ready to merge.
+>
+> **Superseded (2026-11-30)** by [ADR-0043](../adr/0043-presence-comes-only-from-phones-dns-lookups-within-ten-minutes.md): the Last Seen rule built here was removed.
 
 # Issues: feature-presence-network-last-seen
 

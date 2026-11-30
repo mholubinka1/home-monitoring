@@ -1,5 +1,7 @@
 # Presence comes first from a phone being seen on the network
 
+> **Superseded (2026-11-30):** Pi-hole's last-seen time stayed fresh after phones left, so this rule was removed. Presence now comes only from DNS lookups ([ADR-0043](../adr/0043-presence-comes-only-from-phones-dns-lookups-within-ten-minutes.md), [bugfix/presence-dns-only](bugfix/presence-dns-only.md)).
+
 ## Problem Statement
 
 Presence decides Someone Is Home from each Phone's last DNS lookup in Pi-hole, with a 30-minute Away Delay. On a night of spotty internet a Phone sent its traffic over mobile data, Pi-hole saw no lookups, and No One Is Home held the Away Temperature for three hours while the household was home. Separately, 30 minutes is slow to notice that everyone has really left.

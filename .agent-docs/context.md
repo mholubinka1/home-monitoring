@@ -337,7 +337,7 @@ The fixed, ordered test that calls a device a phone from Pi-hole's record of it:
 
 **No One Is Home**:
 The state once no Phone has made a DNS lookup within 10 minutes (configurable). Its opposite, **Someone Is Home**, holds while any Phone has ([ADR-0043](adr/0043-presence-comes-only-from-phones-dns-lookups-within-ten-minutes.md)). A Phone at home on mobile data can read as away; Pi-hole's last-seen time is never used, since it stays fresh after a Phone leaves. Boosts never change it, since a boost can be started from outside the house.
-_Avoid_: away, empty house, unoccupied, Last Seen (retired with ADR-0042), Away Delay (retired with ADR-0037)
+_Avoid_: away, empty house, unoccupied, Last Seen (retired by ADR-0043), Away Delay (retired with ADR-0037)
 
 **Presence Unknown**:
 The state while Pi-hole cannot be read. For its first 10 minutes control keeps the last known state, so a brief Pi-hole restart changes nothing. After that it is treated as Someone Is Home, so a failed signal never keeps the heating down.
