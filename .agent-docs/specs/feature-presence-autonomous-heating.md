@@ -1,6 +1,6 @@
 # Presence-Based Heating Control and the Comfort Schedule
 
-> **Superseded in part (2026-11-27):** presence now comes first from a phone being last seen on the network within 2 minutes, with a DNS lookup within 10 minutes as the fallback, replacing the 30-minute Away Delay and `away_delay_minutes` described below ([ADR-0042](../adr/0042-presence-comes-first-from-a-phone-being-seen-on-the-network.md), [feature-presence-network-last-seen](feature-presence-network-last-seen.md)).
+> **Superseded in part (2026-11-30):** presence now comes only from a phone making a DNS lookup within 10 minutes (`dns_minutes`), replacing the 30-minute Away Delay and `away_delay_minutes` described below ([ADR-0043](../adr/0043-presence-comes-only-from-phones-dns-lookups-within-ten-minutes.md), [bugfix/presence-dns-only](bugfix/presence-dns-only.md)).
 
 ## Problem Statement
 

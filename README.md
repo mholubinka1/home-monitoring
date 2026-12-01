@@ -177,14 +177,13 @@ unless `comfort_schedule.control` is also `on`. If a real override is still in f
 is switched to `dry_run` or `off` (or the `presence` section is removed), the next
 poll restores SCHEDULE once.
 
-A phone counts as home while Pi-hole has last seen it on the network within
-`last_seen_minutes` (default 2), or seen it make a DNS lookup within `dns_minutes`
-(default 10), so a phone that stays on Wi-Fi while its data goes over mobile still
-counts ([ADR-0042](.agent-docs/adr/0042-presence-comes-first-from-a-phone-being-seen-on-the-network.md)).
-Last seen comes from Pi-hole's neighbour table, refreshed about every minute. Accepted
-limit: a phone with Wi-Fi switched off or out of range reads as away after about 10
-minutes. The old `away_delay_minutes` is refused
-at startup.
+A phone counts as home while Pi-hole has seen it make a DNS lookup within
+`dns_minutes` (default 10), so No One Is Home starts about 10 minutes after the last
+phone goes quiet ([ADR-0043](.agent-docs/adr/0043-presence-comes-only-from-phones-dns-lookups-within-ten-minutes.md)).
+Pi-hole's last-seen time is not used, because it stays fresh after a phone leaves.
+Accepted limits: a phone at home sending its data over mobile, or one person home
+alone with an idle phone, can briefly read as away. The old `away_delay_minutes` and
+`last_seen_minutes` keys are refused at startup.
 
 ### Comfort Schedule (hive-app)
 
