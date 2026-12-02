@@ -496,7 +496,11 @@ def main() -> None:
         room_forecast,
         client.mariadb,
     )
-    register_day_ahead_forecast_job(default_scheduler, room_forecast, client.mariadb)
+    # Checked at startup too, so a restart late in the 00:00-01:00 window does not
+    # wait past it for the first tick.
+    register_day_ahead_forecast_job(
+        default_scheduler, room_forecast, client.mariadb
+    ).run()
 
     while True:
         run_pending_safely(default_scheduler)
