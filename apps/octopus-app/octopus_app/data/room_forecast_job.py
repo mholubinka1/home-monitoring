@@ -42,6 +42,9 @@ STORED_MINUTES = 10  # one row per this many minutes
 STORED_SPAN = timedelta(minutes=STORED_MINUTES)
 
 
+_Status = tuple[datetime, float | None, str | None, float | None, bool | None]
+
+
 class _UnitRates:
     """The gas unit rate by hour start, each hour read once for a whole run."""
 
@@ -67,6 +70,7 @@ class _Inputs:  # pylint: disable=too-many-instance-attributes
     now: datetime
     tomorrow: tuple[datetime, datetime]  # [start, end) of its local day, naive UTC
     unit_rates: _UnitRates  # shared by both forecasts of the run
+    computed_at: datetime  # naive UTC stamped on every row
 
 
 class RoomForecastJob:
@@ -85,26 +89,102 @@ class RoomForecastJob:
         its own inputs: in 2-minute steps from the step containing the newest
         reading, to the end of tomorrow's local day, stored every 10 minutes."""
         now = (now or datetime.now(UTC)).astimezone(UTC)
-        end = _naive_utc_start_of(local_day.to_local_date(now) + 2 * ONE_DAY)
+        today = local_day.to_local_date(now)
+        end = _naive_utc_start_of(today + 2 * ONE_DAY)
+        tomorrow = (_naive_utc_start_of(today + ONE_DAY), end)
+        built = self._inputs(now, end, tomorrow)
+        if built is None:
+            return
+        inputs, status = built
+        self._store_current(inputs, _held_target(status[2], status[3], status[4]))
+        self._store_plan(inputs, today)
+
+    def refresh_day_ahead(self, now: datetime | None = None) -> bool:
+        """Calculates the local day's Day-Ahead Forecast as at that day's midnight,
+        writing only that day's day-ahead rows. Returns whether it attempted a
+        calculation, which it does only from 00:00 to 01:00 local time."""
+        now = (now or datetime.now(UTC)).astimezone(UTC)
+        if _local(now.replace(tzinfo=None)).hour != 0:
+            return False
+        today = local_day.to_local_date(now)
+        midnight = _naive_utc_start_of(today)
+        end = _naive_utc_start_of(today + ONE_DAY)
+        missing = self._scenarios_without_midnight_rows(midnight, end)
+        if not missing:
+            return False
+        built = self._inputs(
+            midnight.replace(tzinfo=UTC),
+            end,
+            (midnight, end),
+            computed_at=now.replace(tzinfo=None),
+        )
+        if built is None:
+            return False
+        inputs, _ = built
+        schedule = room_forecast.parse_schedule(
+            self._mariadb.read_latest_heating_schedule()
+        )
+        if CURRENT in missing and schedule is not None:
+            self._store_day_ahead(
+                CURRENT,
+                inputs,
+                self._interval_rows(CURRENT, inputs, _programmed(inputs, schedule)),
+            )
+        target = self._plan_target(today) if PLAN in missing else None
+        if target is not None:
+            planned = room_forecast.comfort_plan(
+                inputs.model, inputs.start, inputs.weather, target, self._windows
+            )
+            self._store_day_ahead(
+                PLAN, inputs, self._interval_rows(PLAN, inputs, planned)
+            )
+        return True
+
+    def _scenarios_without_midnight_rows(
+        self, midnight: datetime, end: datetime
+    ) -> list[str]:
+        """The scenarios with no day-ahead rows for [midnight, end) calculated at
+        or after midnight."""
+        return [
+            scenario
+            for scenario in (CURRENT, PLAN)
+            if (
+                done := self._mariadb.read_day_ahead_computed_at(
+                    scenario, midnight, end
+                )
+            )
+            is None
+            or done < midnight
+        ]
+
+    def _inputs(
+        self,
+        now: datetime,
+        end: datetime,
+        tomorrow: tuple[datetime, datetime],
+        computed_at: datetime | None = None,
+    ) -> tuple[_Inputs, _Status] | None:
+        """What both forecasts start from, with the newest reading at or before
+        now, or None (logged) when one is missing."""
         stored = self._mariadb.read_latest_thermal_model()
-        status = self._mariadb.read_latest_heating_status()
+        status = self._mariadb.read_latest_heating_status(now)
         model = None if stored is None else _room_model_of(stored.model)
         if model is None:
             logger.info("Room forecast: no usable thermal model, nothing stored.")
-            return
+            return None
         if status is None or status[1] is None:
             logger.info("Room forecast: no thermostat reading, nothing stored.")
-            return
+            return None
         if now.replace(tzinfo=None) - status[0] > MAX_READING_AGE:
             logger.info("Room forecast: the newest reading is stale, nothing stored.")
-            return
+            return None
         first = status[0].replace(minute=0, second=0, microsecond=0)
         weather = self._mariadb.read_hourly_weather_forecast(first, end)
         hours = _hours_with_weather(weather, first, end)
         if not hours:
             # Keep the earlier rows, not replace them with none.
             logger.info("Room forecast: no weather for the first hour, nothing stored.")
-            return
+            return None
         inputs = _Inputs(
             model,
             room_forecast.Start(
@@ -122,13 +202,13 @@ class RoomForecastJob:
             ],
             self._boiler_kw(now),
             now,
-            (_naive_utc_start_of(local_day.to_local_date(now) + ONE_DAY), end),
+            tomorrow,
             _UnitRates(
                 lambda hour: self._mariadb.read_gas_unit_rate(self._region_code, hour)
             ),
+            computed_at or now.replace(tzinfo=None),
         )
-        self._store_current(inputs, _held_target(status[2], status[3], status[4]))
-        self._store_plan(inputs, local_day.to_local_date(now))
+        return inputs, status
 
     def _store_current(self, inputs: _Inputs, held: float | None) -> None:
         schedule = room_forecast.parse_schedule(
@@ -146,23 +226,17 @@ class RoomForecastJob:
             return
         self._store_slots(schedule, local_day.to_local_date(inputs.now), inputs.now)
 
-        def forecast(
-            target_of: Callable[[datetime], float],
-        ) -> list[room_forecast.PlannedStep]:
-            return room_forecast.hold_forecast(
-                inputs.model, inputs.start, inputs.weather, target_of
-            )
-
-        programmed = forecast(
-            lambda local: room_forecast.schedule_target_at_step(schedule, local)
-        )
+        programmed = _programmed(inputs, schedule)
         # A hold shapes the live line only: the Day-Ahead Forecast always follows
         # the schedule as programmed (ADR-0044).
         if held is None:
             self._store(CURRENT, inputs, programmed)
         else:
             hold = held
-            self._store(CURRENT, inputs, forecast(lambda _: hold), programmed)
+            held_forecast = room_forecast.hold_forecast(
+                inputs.model, inputs.start, inputs.weather, lambda _: hold
+            )
+            self._store(CURRENT, inputs, held_forecast, programmed)
 
     def _store_slots(
         self, schedule: room_forecast.Schedule, today: date, now: datetime
@@ -197,14 +271,26 @@ class RoomForecastJob:
         self._mariadb.replace_room_forecast_slots(CURRENT, rows)
 
     def _store_plan(self, inputs: _Inputs, today: date) -> None:
-        # The newest comfort temperature up to today's; tomorrow has no row yet, so
-        # it serves both days.
-        previous = self._mariadb.read_previous_comfort_day(today + timedelta(days=1))
-        if previous is None:
+        target = self._plan_target(today)
+        if target is None:
             logger.info("Room forecast: no comfort temperature, no plan stored.")
             self._mariadb.replace_room_forecast(LIVE, PLAN, [])
             self._mariadb.replace_room_forecast_slots(PLAN, [])
             return
+        self._store_plan_slots(inputs, target)
+        planned = room_forecast.comfort_plan(
+            inputs.model, inputs.start, inputs.weather, target, self._windows
+        )
+        self._store(PLAN, inputs, planned)
+
+    def _plan_target(self, today: date) -> room_forecast.Target | None:
+        """The comfort plan's target by window-opening day, or None when there is
+        no comfort temperature."""
+        # The newest comfort temperature up to today's; tomorrow has no row yet, so
+        # it serves both days.
+        previous = self._mariadb.read_previous_comfort_day(today + timedelta(days=1))
+        if previous is None:
+            return None
         current = comfort.value_in_force_at_end(previous)
         # On a new install with no row before today, today's row stands in.
         yesterday = self._mariadb.read_previous_comfort_day(today) or previous
@@ -216,11 +302,7 @@ class RoomForecastJob:
                 return comfort.value_in_force_at_end(yesterday)
             return current
 
-        self._store_plan_slots(inputs, target)
-        planned = room_forecast.comfort_plan(
-            inputs.model, inputs.start, inputs.weather, target, self._windows
-        )
-        self._store(PLAN, inputs, planned)
+        return target
 
     def _store_plan_slots(self, inputs: _Inputs, target: room_forecast.Target) -> None:
         """The plan's slot of each local day, its start kept once it has passed."""
@@ -269,11 +351,29 @@ class RoomForecastJob:
         logger.info(f"Room forecast: stored {len(rows)} {scenario} row(s).")
         if day_ahead_planned is not None:
             rows = self._interval_rows(scenario, inputs, day_ahead_planned)
-        # Tomorrow's rows are also kept as the day-ahead forecast: rewritten by
-        # each run until midnight, then no run touches them again. A run that
-        # does not cover every minute of tomorrow (a weather gap) leaves the
-        # earlier rows, so a frozen day is never shortened.
+        self._store_day_ahead(scenario, inputs, rows)
+
+    def _store_day_ahead(
+        self,
+        scenario: str,
+        inputs: _Inputs,
+        rows: list[RoomForecastIntervalRecord],
+    ) -> None:
+        # The day's rows are the Day-Ahead Forecast (ADR-0044): the hourly runs
+        # rewrite them as a fallback until the day's own midnight calculation has
+        # stored them, and no run replaces them after that. A run that does not
+        # cover every minute of the day (a weather gap) leaves the earlier rows,
+        # so a frozen day is never shortened.
         tomorrow_start, tomorrow_end = inputs.tomorrow
+        done = self._mariadb.read_day_ahead_computed_at(
+            scenario, tomorrow_start, tomorrow_end
+        )
+        if done is not None and done >= tomorrow_start:
+            logger.info(
+                f"Room forecast: {scenario} day-ahead rows were calculated at "
+                "midnight, left as they were."
+            )
+            return
         tomorrow = [
             replace(row, kind=DAY_AHEAD)
             for row in rows
@@ -322,7 +422,7 @@ class RoomForecastJob:
                     on_minutes=on_minutes,
                     heating_kwh=kwh,
                     cost_gbp=cost,
-                    computed_at=inputs.now.replace(tzinfo=None),
+                    computed_at=inputs.computed_at,
                 )
             )
         return rows
@@ -363,6 +463,18 @@ class RoomForecastJob:
         return [
             float(STEP_MINUTES) if index in on_steps else 0.0 for index in range(count)
         ]
+
+
+def _programmed(
+    inputs: _Inputs, schedule: room_forecast.Schedule
+) -> list[room_forecast.PlannedStep]:
+    """The room following the Hive schedule as programmed, never a hold."""
+    return room_forecast.hold_forecast(
+        inputs.model,
+        inputs.start,
+        inputs.weather,
+        lambda local: room_forecast.schedule_target_at_step(schedule, local),
+    )
 
 
 def _held_target(

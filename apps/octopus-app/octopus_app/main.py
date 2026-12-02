@@ -41,6 +41,7 @@ PRICING_REFRESH_JOB = "pricing_refresh"
 CONSUMPTION_SUMMARY_JOB = "update_consumption_summary"
 HEATING_MODEL_JOB = "heating_model_refresh"
 HEATING_HOUR_JOB = "heating_hour_refresh"
+DAY_AHEAD_FORECAST_JOB = "day_ahead_forecast"
 COMFORT_DAY_JOB = "comfort_day_refresh"
 THERMAL_MODEL_JOB = "thermal_model_refresh"
 ROOM_FORECAST_JOB = "room_forecast_refresh"
@@ -394,6 +395,26 @@ def register_heating_hour_job(  # pylint: disable=too-many-arguments,too-many-po
     return scheduler.every(1).hours.do(run)
 
 
+def register_day_ahead_forecast_job(
+    scheduler: Scheduler, room_forecast: RoomForecastJob, mariadb: MariaDBClient
+) -> Job:
+    """Checks every 10 minutes whether a day's Day-Ahead Forecast is still to be
+    calculated at midnight. No backoff: the next tick is the retry. A run is
+    recorded only when a calculation was attempted."""
+
+    def attempt() -> None:
+        try:
+            if room_forecast.refresh_day_ahead():
+                mariadb.record_job_run(DAY_AHEAD_FORECAST_JOB, "success")
+        except Exception as e:
+            logger.exception("Day-ahead forecast calculation failed.")
+            mariadb.record_job_run(DAY_AHEAD_FORECAST_JOB, "failure", error=str(e))
+
+    return scheduler.every(10).minutes.do(
+        _run_in_background(DAY_AHEAD_FORECAST_JOB, attempt)
+    )
+
+
 def run_pending_safely(scheduler: Scheduler) -> None:
     try:
         scheduler.run_pending()
@@ -422,7 +443,6 @@ def main() -> None:
     consumption = ConsumptionRetriever(client)
     pricing = PricingRetriever(client, refresh_config.retention)
     consumption_summary = ConsumptionSummaryRetriever(client.mariadb)
-    yearly_comparison_backfill = ConsumptionSummaryBackfill(client)
     agile_forecast = AgileForecastRetriever(client)
     cost_forecast = CostForecastRetriever(client)
     heating = HeatingModelJob(client.mariadb)
@@ -435,7 +455,7 @@ def main() -> None:
     # startup. Harmless: both compute the same correct total from the same
     # underlying consumption rows, so whichever writes last is still right.
     backfill_thread = run_backfill_at_startup(
-        yearly_comparison_backfill, client.mariadb
+        ConsumptionSummaryBackfill(client), client.mariadb
     )
     run_initial_consumption_summary_sync(consumption_summary)
     run_initial_heating_model_sync(heating, backfill_thread)
@@ -465,14 +485,18 @@ def main() -> None:
         default_scheduler, agile_forecast, client.mariadb
     )
     register_cost_forecast_refresh_job(default_scheduler, cost_forecast, client.mariadb)
+    room_forecast = RoomForecastJob(
+        client.mariadb, client.region_code, settings.comfort_windows
+    )
     register_heating_hour_job(
         default_scheduler,
         HeatingIntervalJob(client.mariadb, client.region_code),
         ComfortDayJob(client.mariadb, settings.comfort_windows),
         ThermalModelJob(client.mariadb),
-        RoomForecastJob(client.mariadb, client.region_code, settings.comfort_windows),
+        room_forecast,
         client.mariadb,
     )
+    register_day_ahead_forecast_job(default_scheduler, room_forecast, client.mariadb)
 
     while True:
         run_pending_safely(default_scheduler)

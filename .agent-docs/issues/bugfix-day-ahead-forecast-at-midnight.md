@@ -34,13 +34,13 @@ A new Room Forecast job method calculates each local day's Day-Ahead Forecast as
 
 ### Acceptance criteria
 
-- [ ] Given a fresh reading at 23:58, when the check runs at 00:00, then both scenarios get day-ahead rows for every 10 minutes of the new day, with computed_at at or after midnight, and no live rows or slots change.
-- [ ] Given a hold at midnight, when the check runs, then current follows the programmed schedule.
-- [ ] Given 14:00, or a day already calculated, when the check runs, then nothing is attempted, it returns false, and no job run is recorded.
-- [ ] Given the newest reading at or before midnight is stale, when the check runs at 00:00, then the fallback rows stay. Given a later tick and a reading at or before midnight now present, when it runs again, then it succeeds. A reading after midnight is never used.
-- [ ] Given rows calculated at midnight, when an hourly run that started at 23:59 stores its rows, then it doesn't replace them. Given a day with only fallback rows, when an hourly run stores, then it still writes that day.
-- [ ] Given no comfort temperature, when the check runs, then the plan's fallback rows remain and current is calculated. Given a weather gap, when the check runs, then that scenario stores nothing.
-- [ ] Given the app, when it starts, then `day_ahead_forecast` is registered every 10 minutes. Given an attempt, when it ends, then a success or failure job run is recorded.
+- [x] Given a fresh reading at 23:58, when the check runs at 00:00, then both scenarios get day-ahead rows for every 10 minutes of the new day, with computed_at at or after midnight, and no live rows or slots change.
+- [x] Given a hold at midnight, when the check runs, then current follows the programmed schedule.
+- [x] Given 14:00, or a day already calculated, when the check runs, then nothing is attempted, it returns false, and no job run is recorded.
+- [x] Given the newest reading at or before midnight is stale, when the check runs at 00:00, then the fallback rows stay. Given a later tick and a reading at or before midnight now present, when it runs again, then it succeeds. A reading after midnight is never used.
+- [x] Given rows calculated at midnight, when an hourly run that started at 23:59 stores its rows, then it doesn't replace them. Given a day with only fallback rows, when an hourly run stores, then it still writes that day.
+- [x] Given no comfort temperature, when the check runs, then the plan's fallback rows remain and current is calculated. Given a weather gap, when the check runs, then that scenario stores nothing.
+- [x] Given the app, when it starts, then `day_ahead_forecast` is registered every 10 minutes. Given an attempt, when it ends, then a success or failure job run is recorded.
 
 ---
 

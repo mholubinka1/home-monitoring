@@ -1023,6 +1023,24 @@ class MariaDBClient(MariaDBClientBase):  # pylint: disable=too-many-public-metho
             logger.error(f"Failed to replace room forecast: {e}")
             raise MariaDBError(e) from e
 
+    def read_day_ahead_computed_at(
+        self, scenario: str, start: datetime, end: datetime
+    ) -> datetime | None:
+        """The newest computed_at among the scenario's day-ahead rows whose
+        starts_at lies in [start, end) (naive UTC), or None when there are none."""
+        rf = model.room_forecast_interval
+        with self.session_read_scope() as session:
+            return (
+                session.query(func.max(rf.computed_at))
+                .filter(
+                    rf.kind == "day_ahead",
+                    rf.scenario == scenario,
+                    rf.starts_at >= start,
+                    rf.starts_at < end,
+                )
+                .scalar()
+            )
+
     def read_room_forecast_slots(
         self, scenario: str, day: date
     ) -> list[RoomForecastSlotRecord]:
@@ -1104,25 +1122,26 @@ class MariaDBClient(MariaDBClientBase):  # pylint: disable=too-many-public-metho
         return None if row is None else row.schedule
 
     def read_latest_heating_status(
-        self,
+        self, at_or_before: datetime | None = None
     ) -> tuple[datetime, float | None, str | None, float | None, bool | None] | None:
         """The newest thermostat poll's (time, room temperature, mode, target
-        temperature, boost active), or None when there is none or hive-app's
-        table is missing."""
+        temperature, boost active), at or before the bound when given, or None
+        when there is none or hive-app's table is missing."""
         hs = heating_status_table
         try:
             with self.session_read_scope() as session:
-                row = (
-                    session.query(
-                        hs.c.polled_at,
-                        hs.c.current_temp,
-                        hs.c.mode,
-                        hs.c.target_temp,
-                        hs.c.boost_active,
-                    )
-                    .order_by(hs.c.polled_at.desc(), hs.c.id.desc())
-                    .first()
+                query = session.query(
+                    hs.c.polled_at,
+                    hs.c.current_temp,
+                    hs.c.mode,
+                    hs.c.target_temp,
+                    hs.c.boost_active,
                 )
+                if at_or_before is not None:
+                    query = query.filter(
+                        hs.c.polled_at <= at_or_before.replace(tzinfo=None)
+                    )
+                row = query.order_by(hs.c.polled_at.desc(), hs.c.id.desc()).first()
         except (OperationalError, ProgrammingError) as error:
             if not _is_missing_table_error(error):
                 raise

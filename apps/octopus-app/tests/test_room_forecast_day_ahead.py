@@ -1,5 +1,6 @@
-"""The Day-Ahead Forecast: tomorrow's rows of each live forecast, rewritten by
-every run until midnight and then frozen (ADR-0035).
+"""The Day-Ahead Forecast's fallback: tomorrow's rows of each forecast, rewritten
+by every hourly run until midnight, under the schedule as programmed, and left
+alone once the midnight calculation has replaced them (ADR-0044).
 
 London is on GMT in November, so local time is UTC."""
 
