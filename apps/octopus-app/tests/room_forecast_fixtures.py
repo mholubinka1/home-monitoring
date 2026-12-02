@@ -7,7 +7,7 @@ from typing import Any
 
 import pytest
 
-from octopus_app.common.config import ComfortWindow, ComfortWindows
+from octopus_app.common.config import ComfortWindows, WindowTimes
 from octopus_app.data.model import ComfortDayRecord, ThermalModelRecord
 from octopus_app.data.mysql import model
 from octopus_app.data.mysql.client import (
@@ -36,7 +36,7 @@ DAYS = (
 )
 
 
-def weekly_windows(weekday: ComfortWindow, weekend: ComfortWindow) -> ComfortWindows:
+def weekly_windows(weekday: WindowTimes, weekend: WindowTimes) -> ComfortWindows:
     """Comfort Windows with one window Monday to Friday and another at weekends,
     each keyed by the day it opens on."""
     return ComfortWindows(
@@ -45,8 +45,8 @@ def weekly_windows(weekday: ComfortWindow, weekend: ComfortWindow) -> ComfortWin
 
 
 PINNED_WINDOWS = weekly_windows(
-    ComfortWindow(start=time(6, 30), end=time(0, 0)),
-    ComfortWindow(start=time(7, 44), end=time(0, 0)),
+    WindowTimes(start=time(6, 30), end=time(0, 0)),
+    WindowTimes(start=time(7, 44), end=time(0, 0)),
 )
 
 

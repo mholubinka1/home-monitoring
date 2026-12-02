@@ -37,7 +37,7 @@ class RefreshSettings(BaseModel):
     retention: int = Field(alias="retention_days")
 
 
-class ComfortWindow(BaseModel):
+class WindowTimes(BaseModel):
     """When the room should be comfortable, in local time. An end at or before the
     start is the next morning (00:00 is the midnight at the end of the day)."""
 
@@ -57,7 +57,7 @@ class ComfortWindow(BaseModel):
         return time(int(match[1]), int(match[2]))
 
     @model_validator(mode="after")
-    def _times_must_stay_apart_on_the_forecast_steps(self) -> "ComfortWindow":
+    def _times_must_stay_apart_on_the_forecast_steps(self) -> "WindowTimes":
         """Rounds both times to the forecast's 2-minute marks. A window whose times
         differ but would end where it starts once rounded is refused: it would
         otherwise be read as lasting until the next day. A start equal to its end
@@ -91,13 +91,13 @@ class ComfortWindows(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    monday: ComfortWindow = ComfortWindow(start=time(7, 30), end=time(23, 0))
-    tuesday: ComfortWindow = ComfortWindow(start=time(7, 30), end=time(23, 0))
-    wednesday: ComfortWindow = ComfortWindow(start=time(7, 30), end=time(23, 0))
-    thursday: ComfortWindow = ComfortWindow(start=time(7, 30), end=time(23, 0))
-    friday: ComfortWindow = ComfortWindow(start=time(7, 30), end=time(0, 30))
-    saturday: ComfortWindow = ComfortWindow(start=time(8, 30), end=time(0, 30))
-    sunday: ComfortWindow = ComfortWindow(start=time(8, 30), end=time(23, 0))
+    monday: WindowTimes = WindowTimes(start=time(7, 30), end=time(23, 0))
+    tuesday: WindowTimes = WindowTimes(start=time(7, 30), end=time(23, 0))
+    wednesday: WindowTimes = WindowTimes(start=time(7, 30), end=time(23, 0))
+    thursday: WindowTimes = WindowTimes(start=time(7, 30), end=time(23, 0))
+    friday: WindowTimes = WindowTimes(start=time(7, 30), end=time(0, 30))
+    saturday: WindowTimes = WindowTimes(start=time(8, 30), end=time(0, 30))
+    sunday: WindowTimes = WindowTimes(start=time(8, 30), end=time(23, 0))
 
 
 class ApplicationSettings(BaseModel):

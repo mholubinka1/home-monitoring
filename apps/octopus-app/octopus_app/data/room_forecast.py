@@ -6,8 +6,9 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 
-from common.weekly_schedule import WEEKDAYS, WeeklySchedule
+from common.weekly_schedule import WeeklySchedule
 from octopus_app.common.config import ComfortWindows
+from octopus_app.data import comfort_window
 from octopus_app.data.thermal import MINUTES_PER_HOUR, ONE_HOUR, ThermalNumbers
 
 STEP_MINUTES = 2  # the thermostat's reading interval (ADR-0036)
@@ -212,15 +213,6 @@ def hold_forecast(
     return _simulate(model, start, hours, target_of)[0]
 
 
-def comfort_window(windows: ComfortWindows, day: date) -> tuple[datetime, datetime]:
-    """The local start and end of the day's comfort window. An end at or before the
-    start is the next day (00:00 is midnight at the end of the day)."""
-    window = getattr(windows, WEEKDAYS[day.weekday()])
-    start = datetime.combine(day, window.start)
-    end = datetime.combine(day, window.end)
-    return start, end if end > start else end + timedelta(days=1)
-
-
 def _steps_before(start: Start, hours: list[ForecastHour], moment: datetime) -> int:
     """The forecast steps whose local start is before the moment. Counted by the
     steps themselves, not by the local clock, so a clock change before the moment
@@ -259,14 +251,14 @@ def _lead(  # pylint: disable=too-many-arguments,too-many-positional-arguments
     hours: list[ForecastHour],
     held: list[Held],
     target: float,
-    window: tuple[datetime, datetime],
+    window: comfort_window.ComfortWindow,
 ) -> timedelta:
     """The shortest time, in whole 2-minute steps, before the window's opening,
     holding the target from then, that has the room at the target at the opening:
     none when it is already there or the window opens outside the forecast, all
     the time from the forecast's start when the target is out of reach. Heat
     arrives a Warm-Up Delay late, so the lead includes the delay."""
-    opening, closing = window
+    opening, closing = window.opens, window.closes
     first = first_step_start(start, hours)
     if not first < opening <= hours[-1].start + ONE_HOUR:
         return ZERO
@@ -305,17 +297,14 @@ def _held_spans(
     (opening minus its lead, closing); and the day each held span's window opens
     on, aligned with the spans. The window that began the day before is included:
     an overnight window can still be open when the forecast starts."""
-    days = list(dict.fromkeys(hour.start.date() for hour in hours))
-    window_days = [days[0] - ONE_DAY, *days]
+    last_day = hours[-1].start.date()
     held: list[Held] = []
     opening_days: list[date] = []
-    for day in window_days:
-        window = comfort_window(windows, day)
-        if window[1] > hours[0].start:
-            day_target = target(day) if callable(target) else target
-            lead = _lead(model, start, hours, held, day_target, window)
-            held.append((window[0] - lead, window[1], day_target))
-            opening_days.append(day)
+    for window in comfort_window.open_from(windows, hours[0].start, last_day):
+        day_target = target(window.day) if callable(target) else target
+        lead = _lead(model, start, hours, held, day_target, window)
+        held.append((window.opens - lead, window.closes, day_target))
+        opening_days.append(window.day)
     return held, opening_days
 
 

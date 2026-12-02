@@ -6,7 +6,7 @@ import pytest
 import yaml
 from pydantic import ValidationError
 
-from octopus_app.common.config import ApplicationSettings, ComfortWindow, get_settings
+from octopus_app.common.config import ApplicationSettings, WindowTimes, get_settings
 
 VALID_CONFIG: dict[str, Any] = {
     "octopus": {"account_number": "A-1234ABCD", "api_key": "sk_live_test"},
@@ -244,11 +244,11 @@ def test_a_comfort_window_that_collapses_when_its_times_are_rounded_is_rejected(
     # Given a one-minute window, 07:44 to 07:45, whose end rounds down to its start
     # (and so would be read as lasting until the next day)
     with pytest.raises(ValueError, match="2-minute marks"):
-        ComfortWindow.model_validate({"start": "07:44", "end": "07:45"})
+        WindowTimes.model_validate({"start": "07:44", "end": "07:45"})
 
 
 def test_a_window_ending_at_midnight_is_not_a_collapsed_window() -> None:
-    window = ComfortWindow.model_validate({"start": "07:45", "end": "00:00"})
+    window = WindowTimes.model_validate({"start": "07:45", "end": "00:00"})
 
     assert (window.start, window.end) == (time(7, 44), time(0, 0))
 
@@ -280,7 +280,7 @@ def test_a_collapsing_comfort_window_stops_startup_and_says_why(
 
 
 def test_a_window_whose_start_equals_its_end_is_accepted_and_still_rounded() -> None:
-    window = ComfortWindow.model_validate({"start": "07:45", "end": "07:45"})
+    window = WindowTimes.model_validate({"start": "07:45", "end": "07:45"})
 
     assert (window.start, window.end) == (time(7, 44), time(7, 44))
 
