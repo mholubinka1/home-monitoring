@@ -2,7 +2,7 @@
 
 import logging.config
 from dataclasses import replace
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from logging import Logger, getLogger
 
 from common import local_day
@@ -39,7 +39,7 @@ class HeatingIntervalJob:
             or local_day.to_local_date(resume_from.replace(tzinfo=UTC))
             >= window_first_day
         ):
-            first_start = self._day_start(window_first_day)
+            first_start = local_day.naive_utc_start_of_local_day(window_first_day)
             self._fill_early_on_minutes(first_start)
             self._recompute(now, first_start, end)
             return
@@ -49,7 +49,9 @@ class HeatingIntervalJob:
         start = resume_from
         while start < end:
             day = local_day.to_local_date(start.replace(tzinfo=UTC))
-            chunk_end = min(self._day_start(day + timedelta(days=1)), end)
+            chunk_end = min(
+                local_day.naive_utc_start_of_local_day(day + timedelta(days=1)), end
+            )
             self._recompute(now, start, chunk_end)
             start = chunk_end
 
@@ -96,11 +98,9 @@ class HeatingIntervalJob:
         first_poll = self._mariadb.read_first_heating_poll()
         if first_poll is None:
             return None
-        return self._day_start(local_day.to_local_date(first_poll.replace(tzinfo=UTC)))
-
-    @staticmethod
-    def _day_start(day: date) -> datetime:
-        return local_day.start_of_local_day(day).astimezone(UTC).replace(tzinfo=None)
+        return local_day.naive_utc_start_of_local_day(
+            local_day.to_local_date(first_poll.replace(tzinfo=UTC))
+        )
 
     def _recompute(self, now: datetime, start: datetime, end: datetime) -> None:
         # Polls from before the window, so a Heating Run that began earlier is seen whole.
@@ -231,7 +231,9 @@ class HeatingIntervalJob:
         """The metered gas of the half-hours in [start, end). Read from the start
         of `start`'s local day, so a run that resumes part-way through a day judges
         "the day's gas totals above zero" on the whole day, not on its tail."""
-        day_start = self._day_start(local_day.to_local_date(start.replace(tzinfo=UTC)))
+        day_start = local_day.naive_utc_start_of_local_day(
+            local_day.to_local_date(start.replace(tzinfo=UTC))
+        )
         readings = self._mariadb.read_half_hourly_consumption(
             Energy.gas, day_start.replace(tzinfo=UTC), end.replace(tzinfo=UTC)
         )

@@ -1,13 +1,12 @@
-"""The room forecast's maths: Hive's weekly schedule read defensively, and the
-thermal model stepped forward in 2-minute steps while holding a target
-(ADR-0035, ADR-0036). No I/O."""
+"""The room forecast's maths: the thermal model stepped forward in 2-minute steps
+while holding a target (ADR-0035, ADR-0036). No I/O."""
 
 import math
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
-from typing import Any
 
+from common.weekly_schedule import WEEKDAYS, WeeklySchedule
 from octopus_app.common.config import ComfortWindows
 from octopus_app.data.thermal import MINUTES_PER_HOUR, ONE_HOUR, ThermalNumbers
 
@@ -19,77 +18,11 @@ ZERO = timedelta(0)
 # A target no room is below: the heat needed clamps to zero.
 NO_TARGET = -math.inf
 
-DAY_NAMES = (
-    "monday",
-    "tuesday",
-    "wednesday",
-    "thursday",
-    "friday",
-    "saturday",
-    "sunday",
-)
 
-# Per day name, the (start minutes after local midnight, target C) slots, by start.
-Schedule = dict[str, list[tuple[int, float]]]
-
-
-def _is_number(value: object) -> bool:
-    return (
-        isinstance(value, int | float)
-        and not isinstance(value, bool)
-        and math.isfinite(value)
-    )
-
-
-def _slot(raw: object) -> tuple[int, float] | None:
-    if not isinstance(raw, dict):
-        return None
-    start, value = raw.get("start"), raw.get("value")
-    if isinstance(start, bool) or not isinstance(start, int):
-        return None
-    if not isinstance(value, dict) or not _is_number(value.get("target")):
-        return None
-    return start, float(value["target"])
-
-
-def parse_schedule(raw: Any) -> Schedule | None:
-    """The schedule as slots by day name, or None when it cannot be read as all
-    seven day names, each with slots of integer `start` minutes and a numeric
-    `value.target`. Hive's payload has been seen to change, so nothing is guessed."""
-    if not isinstance(raw, dict):
-        return None
-    schedule: Schedule = {}
-    for day in DAY_NAMES:
-        raw_slots = raw.get(day)
-        if not isinstance(raw_slots, list) or not raw_slots:
-            return None
-        slots = [_slot(raw_slot) for raw_slot in raw_slots]
-        if any(slot is None for slot in slots):
-            return None
-        schedule[day] = sorted(slot for slot in slots if slot is not None)
-    return schedule
-
-
-def target_at(schedule: Schedule, moment: datetime) -> float:
-    """The target of the slot in force at the local moment: the slot with the
-    greatest start at or before its minutes after midnight on that weekday. Before
-    the day's first slot, the previous day's last slot is still in force."""
-    minutes = moment.hour * 60 + moment.minute
-    started = [
-        target
-        for start, target in schedule[DAY_NAMES[moment.weekday()]]
-        if start <= minutes
-    ]
-    if started:
-        return started[-1]
-    yesterday = moment - timedelta(days=1)
-    return schedule[DAY_NAMES[yesterday.weekday()]][-1][1]
-
-
-def schedule_target_at_step(schedule: Schedule, step_start: datetime) -> float:
+def schedule_target_at_step(schedule: WeeklySchedule, step_start: datetime) -> float:
     """The target of the slot in force at a 2-minute step's start. A slot starting
     on an odd minute takes effect from the step before it."""
-    return target_at(schedule, step_start + timedelta(minutes=1))
+    return schedule.target_at(step_start + timedelta(minutes=1))
 
 
 @dataclass(frozen=True)
@@ -99,26 +32,6 @@ class Slot:
     start: datetime
     end: datetime
     target: float
-
-
-def schedule_slots(schedule: Schedule, day: date) -> list[Slot]:
-    """The day's slots: each runs to the next one's start and the last to 00:00
-    next day. Before the day's first start the previous day's last target holds,
-    and consecutive equal targets merge."""
-    midnight = datetime(day.year, day.month, day.day)
-    changes = [(0, target_at(schedule, midnight))]
-    for start, target in schedule[DAY_NAMES[day.weekday()]]:
-        if start > 0 and target != changes[-1][1]:
-            changes.append((start, target))
-    ends = [start for start, _ in changes[1:]] + [24 * MINUTES_PER_HOUR]
-    return [
-        Slot(
-            midnight + timedelta(minutes=begin),
-            midnight + timedelta(minutes=end),
-            target,
-        )
-        for (begin, target), end in zip(changes, ends)
-    ]
 
 
 @dataclass(frozen=True)
@@ -302,7 +215,7 @@ def hold_forecast(
 def comfort_window(windows: ComfortWindows, day: date) -> tuple[datetime, datetime]:
     """The local start and end of the day's comfort window. An end at or before the
     start is the next day (00:00 is midnight at the end of the day)."""
-    window = getattr(windows, DAY_NAMES[day.weekday()])
+    window = getattr(windows, WEEKDAYS[day.weekday()])
     start = datetime.combine(day, window.start)
     end = datetime.combine(day, window.end)
     return start, end if end > start else end + timedelta(days=1)

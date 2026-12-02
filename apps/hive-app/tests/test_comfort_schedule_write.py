@@ -19,9 +19,9 @@ import pytest
 from sqlalchemy import text
 from sqlalchemy.exc import OperationalError
 
+from common.weekly_schedule import WEEKDAYS, PlanSlot, WeekRuleError
 from hive_app.common.config import HiveApplicationSettings
 from hive_app.common.logging import APP_LOGGER_NAME
-from hive_app.data.comfort_schedule import WeekRuleError
 from hive_app.data.heating import HeatingRetriever
 from hive_app.data.model import HeatingStatus, HiveAuthState
 from hive_app.data.mysql import model
@@ -33,7 +33,6 @@ NOW = datetime(2026, 11, 18, 10, 0, tzinfo=UTC)  # a Wednesday
 TODAY = date(2026, 11, 18)
 TOMORROW = date(2026, 11, 19)
 AWAY = 7.0
-DAYS = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
 
 
 class _FakeHiveSource:
@@ -94,7 +93,7 @@ def _hives_week() -> dict[str, Any]:
             {"start": 390, "value": {"target": 18}},
             {"start": 435, "value": {"target": 7}},
         ]
-        for day in DAYS
+        for day in WEEKDAYS
     }
 
 
@@ -216,9 +215,15 @@ def test_the_plan_slots_of_the_asked_days_are_read_in_order(
 
     # Then only those days' plan slots come back, by day and position
     assert slots == [
-        (TODAY, datetime(2026, 11, 18, 5, 40), datetime(2026, 11, 18, 6, 25), 19.0),
-        (TODAY, datetime(2026, 11, 18, 17, 0), datetime(2026, 11, 19, 0, 0), 19.0),
-        (TOMORROW, datetime(2026, 11, 19, 5, 40), datetime(2026, 11, 19, 6, 25), 19.0),
+        PlanSlot(
+            TODAY, datetime(2026, 11, 18, 5, 40), datetime(2026, 11, 18, 6, 25), 19.0
+        ),
+        PlanSlot(
+            TODAY, datetime(2026, 11, 18, 17, 0), datetime(2026, 11, 19, 0, 0), 19.0
+        ),
+        PlanSlot(
+            TOMORROW, datetime(2026, 11, 19, 5, 40), datetime(2026, 11, 19, 6, 25), 19.0
+        ),
     ]
 
 

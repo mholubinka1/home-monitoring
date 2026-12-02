@@ -48,15 +48,18 @@ class ComfortDayJob:
         first_day = self._first_day_to_write()
         if first_day is None:
             return
-        evidence_start = _day_start(first_day) - COUNTED_HOURS_WINDOW
-        evidence_end = _day_start(today)
+        evidence_start = (
+            local_day.naive_utc_start_of_local_day(first_day) - COUNTED_HOURS_WINDOW
+        )
+        evidence_end = local_day.naive_utc_start_of_local_day(today)
         heating_on_hours = self._mariadb.read_heating_on_hours(
             evidence_start, evidence_end
         )
         evidence = _Evidence(
             heating_on_hours=heating_on_hours,
             no_one_home=self._mariadb.read_no_one_home_periods(
-                _day_start(first_day), _day_start(today + timedelta(days=1))
+                local_day.naive_utc_start_of_local_day(first_day),
+                local_day.naive_utc_start_of_local_day(today + timedelta(days=1)),
             ),
         )
         previous = self._mariadb.read_previous_comfort_day(first_day)
@@ -100,7 +103,10 @@ class ComfortDayJob:
         """When a day is over for good: its next midnight, or its window's close
         if that is later (naive UTC)."""
         _, closes = room_forecast.comfort_window(self._windows, day)
-        return max(_day_start(day + timedelta(days=1)), local_day.naive_utc_of(closes))
+        return max(
+            local_day.naive_utc_start_of_local_day(day + timedelta(days=1)),
+            local_day.naive_utc_of(closes),
+        )
 
     def _tail_of(self, previous: ComfortDayRecord | None) -> comfort.Tail | None:
         """The day before's window close (naive UTC), comfort temperature and
@@ -119,8 +125,8 @@ class ComfortDayJob:
         previous: ComfortDayRecord | None,
         now: datetime,
     ) -> ComfortDayRecord | None:
-        day_start = _day_start(day)
-        day_end = _day_start(day + timedelta(days=1))
+        day_start = local_day.naive_utc_start_of_local_day(day)
+        day_end = local_day.naive_utc_start_of_local_day(day + timedelta(days=1))
         opens, closes = room_forecast.comfort_window(self._windows, day)
         # From one boost gap earlier, so a boost running across midnight is not
         # taken for a new one, to the window's close if that is after midnight, so
@@ -179,7 +185,3 @@ class ComfortDayJob:
             day_kind=outcome.day_kind,
             quiet_count=outcome.quiet_count,
         )
-
-
-def _day_start(day: date) -> datetime:
-    return local_day.start_of_local_day(day).astimezone(UTC).replace(tzinfo=None)

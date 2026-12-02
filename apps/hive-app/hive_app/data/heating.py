@@ -8,14 +8,8 @@ from typing import Any, Protocol
 from sqlalchemy.exc import SQLAlchemyError
 
 from common.local_day import to_local_date
+from common.weekly_schedule import REASON_NO_SLOT, WeeklySchedule, WeekRuleError
 from hive_app.common.logging import APP_LOGGER_NAME, config
-from hive_app.data.comfort_schedule import (
-    REASON_NO_SLOT,
-    WeekRuleError,
-    build_week,
-    fingerprint_week,
-    validate_week,
-)
 from hive_app.data.model import HeatingStatus, HiveAuthState
 from hive_app.data.mysql.client import ComfortScheduleAction, MariaDBClient
 from hive_app.data.mysql.model import (
@@ -245,6 +239,11 @@ class PresenceHeatingControl:
         return before
 
 
+def _fingerprint(week: Any) -> str:
+    """The fingerprint of a week as Hive returns or is sent it."""
+    return WeeklySchedule(week).fingerprint()
+
+
 def _failure_detail(error: Exception) -> str:
     """What is stored and logged of a failed write: the type name only, as the
     message may hold secrets. A WeekRuleError is a write-rule refusal, whose message
@@ -294,7 +293,7 @@ class ComfortScheduleControl:
         week, kept_days = self._build_week(now, status.weekly_schedule)
         # Fingerprints, as for confirming: the same week however Hive orders or
         # types its entries.
-        if fingerprint_week(week) == fingerprint_week(status.weekly_schedule):
+        if _fingerprint(week) == _fingerprint(status.weekly_schedule):
             return
         if self._dry_run:
             self._record_dry_run(now, week, kept_days)
@@ -327,7 +326,10 @@ class ComfortScheduleControl:
         slots = self._mariadb.read_plan_slots(
             [today - timedelta(days=1), today, today + timedelta(days=1)]
         )
-        return build_week(hive_week, slots, today, self._away_temperature)
+        week, kept = WeeklySchedule(hive_week).with_plan(
+            slots, today, self._away_temperature
+        )
+        return week.to_payload(), kept
 
     @staticmethod
     def _log_kept_days(kept_days: list[tuple[str, str]]) -> None:
@@ -348,11 +350,11 @@ class ComfortScheduleControl:
         """Store what would be written, once per distinct week. A week the write
         would refuse is stored as `failed` with the rule, once per distinct rule."""
         try:
-            validate_week(week)
+            WeeklySchedule(week).validate()
         except WeekRuleError as error:
             self._record_dry_run_refusal(now, _failure_detail(error))
             return
-        fingerprint = fingerprint_week(week)
+        fingerprint = _fingerprint(week)
         latest = self._mariadb.read_latest_comfort_schedule_dry_run_fingerprint()
         if fingerprint == latest:
             return
@@ -389,7 +391,7 @@ class ComfortScheduleControl:
         if (
             latest is not None
             and latest.outcome in (OUTCOME_SENT, OUTCOME_NOT_VERIFIED)
-            and latest.detail == fingerprint_week(week)
+            and latest.detail == _fingerprint(week)
         ):
             return latest
         return None
@@ -421,7 +423,7 @@ class ComfortScheduleControl:
             logger.debug(OFFLINE_MESSAGE)
             return
         if outcome == OUTCOME_SENT:
-            detail = fingerprint_week(week)
+            detail = _fingerprint(week)
             if pending is not None:
                 if not self._is_overdue(now, pending):
                     logger.debug("Comfort Schedule week resent: Hive has not shown it")

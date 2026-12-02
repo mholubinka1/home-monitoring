@@ -22,6 +22,7 @@ from sqlalchemy.orm import Session
 from common.config import MariaDBSettings
 from common.mariadb.client import MariaDBClientBase
 from common.mariadb.model import job_run
+from common.weekly_schedule import PlanSlot
 from hive_app.common.logging import APP_LOGGER_NAME, config
 from hive_app.data.model import (
     HeatingStatus,
@@ -359,12 +360,9 @@ class MariaDBClient(MariaDBClientBase):
             )
         return newest == sql_model.ACTION_AWAY_OVERRIDE
 
-    def read_plan_slots(
-        self, days: list[date]
-    ) -> list[tuple[date, datetime, datetime, float]]:
-        """The (day, starts_at, ends_at, target) of octopus-app's plan slots for
-        these days, by day then position. Its table, so a missing one reads as
-        no rows."""
+    def read_plan_slots(self, days: list[date]) -> list[PlanSlot]:
+        """octopus-app's plan slots for these days, as PlanSlots, by day then
+        position. Its table, so a missing one reads as no rows."""
         slot = room_forecast_slot_table.c
         try:
             with self.session_read_scope() as session:
@@ -378,7 +376,7 @@ class MariaDBClient(MariaDBClientBase):
             if not _is_missing_table_error(error):
                 raise
             return []
-        return [(r.day, r.starts_at, r.ends_at, r.target) for r in rows]
+        return [PlanSlot(r.day, r.starts_at, r.ends_at, r.target) for r in rows]
 
     def read_latest_comfort_schedule_dry_run_fingerprint(self) -> str | None:
         """The detail (the week's fingerprint) of the newest dry-run

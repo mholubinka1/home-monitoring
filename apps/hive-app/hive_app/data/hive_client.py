@@ -16,10 +16,10 @@ from aiohttp import ClientSession
 from apyhiveapi import Hive
 from apyhiveapi.helper import hive_exceptions
 
+from common.weekly_schedule import WeeklySchedule
 from hive_app.common.config import HiveSettings
 from hive_app.common.exceptions import HiveApiUnavailable, HiveReauthRequired
 from hive_app.common.logging import APP_LOGGER_NAME, config
-from hive_app.data.comfort_schedule import validate_week
 from hive_app.data.heating import MODE_MANUAL, MODE_SCHEDULE
 from hive_app.data.model import HeatingStatus, HiveAuthState
 from hive_app.data.mysql.client import MariaDBClient
@@ -481,7 +481,7 @@ class HiveApiSource:
         return asyncio.run(self._write_heating(MODE_MANUAL, temperature))
 
     def write_comfort_schedule(self, week: dict[str, Any]) -> str:
-        validate_week(week)
+        WeeklySchedule(week).validate()
         ordered = {
             day: sorted(entries, key=lambda entry: entry["start"])
             for day, entries in week.items()
