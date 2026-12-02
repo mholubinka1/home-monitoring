@@ -79,7 +79,9 @@ class _Inputs:  # pylint: disable=too-many-instance-attributes
     weather: list[room_forecast.ForecastHour]  # the same hours, local starts
     boiler_kw: float
     now: datetime
-    tomorrow: tuple[datetime, datetime]  # [start, end) of its local day, naive UTC
+    # [start, end) of the local day whose day-ahead rows the run stores (tomorrow
+    # for the hourly run, today at midnight), naive UTC
+    day_ahead_day: tuple[datetime, datetime]
     unit_rates: _UnitRates  # shared by both forecasts of the run
     computed_at: datetime  # naive UTC stamped on every row
 
@@ -126,8 +128,8 @@ class RoomForecastJob:
         missing = self._scenarios_without_midnight_rows(midnight, end)
         if not missing:
             return False
-        # As at midnight: midnight bounds the reading, and the day's own range
-        # takes the place of "tomorrow" as the day whose rows are stored.
+        # As at midnight: midnight bounds the reading, and the day itself is the
+        # day whose day-ahead rows are stored.
         built = self._inputs(
             midnight.replace(tzinfo=UTC),
             end,
@@ -196,7 +198,7 @@ class RoomForecastJob:
         self,
         now: datetime,
         end: datetime,
-        tomorrow: tuple[datetime, datetime],
+        day_ahead_day: tuple[datetime, datetime],
         computed_at: datetime | None = None,
     ) -> tuple[_Inputs, _Status] | None:
         """What both forecasts start from, with the newest reading at or before
@@ -237,7 +239,7 @@ class RoomForecastJob:
             ],
             self._boiler_kw(now),
             now,
-            tomorrow,
+            day_ahead_day,
             _UnitRates(
                 lambda hour: self._mariadb.read_gas_unit_rate(self._region_code, hour)
             ),
@@ -396,30 +398,29 @@ class RoomForecastJob:
         # stored them, and no run replaces them after that. A run that does not
         # cover every minute of the day (a weather gap) leaves the earlier rows,
         # so a frozen day is never shortened.
-        tomorrow_start, tomorrow_end = inputs.tomorrow
-        done = self._mariadb.read_day_ahead_computed_at(
-            scenario, tomorrow_start, tomorrow_end
-        )
-        if done is not None and done >= tomorrow_start:
+        day_start, day_end = inputs.day_ahead_day
+        day = _local(day_start).date()
+        done = self._mariadb.read_day_ahead_computed_at(scenario, day_start, day_end)
+        if done is not None and done >= day_start:
             logger.info(
-                f"Room forecast: {scenario} day-ahead rows were calculated at "
-                "midnight, left as they were."
+                f"Room forecast: {scenario} day-ahead rows of {day} were "
+                "calculated at midnight, left as they were."
             )
             return
-        tomorrow = [
+        day_rows = [
             replace(row, kind=DAY_AHEAD)
             for row in rows
-            if tomorrow_start <= row.starts_at < tomorrow_end
+            if day_start <= row.starts_at < day_end
         ]
-        covered = sum((row.ends_at - row.starts_at for row in tomorrow), timedelta())
-        if covered < tomorrow_end - tomorrow_start:
+        covered = sum((row.ends_at - row.starts_at for row in day_rows), timedelta())
+        if covered < day_end - day_start:
             logger.info(
-                f"Room forecast: {scenario} does not cover all of tomorrow, "
+                f"Room forecast: {scenario} does not cover all of {day}, "
                 "day-ahead rows left as they were."
             )
             return
         self._mariadb.replace_room_forecast(
-            DAY_AHEAD, scenario, tomorrow, tomorrow_start, tomorrow_end
+            DAY_AHEAD, scenario, day_rows, day_start, day_end
         )
 
     def _interval_rows(
