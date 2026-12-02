@@ -107,11 +107,8 @@ class ComfortDayJob:
         raised_at: what a reading in its tail is compared with."""
         if previous is None or previous.comfort_temp is None:
             return None
-        return comfort.Tail(
-            self._window(previous.date).stored_span[1],
-            previous.comfort_temp,
-            previous.raised_at,
-        )
+        _, closes = self._window(previous.date).stored_span
+        return comfort.Tail(closes, previous.comfort_temp, previous.raised_at)
 
     def _comfort_day(
         self,

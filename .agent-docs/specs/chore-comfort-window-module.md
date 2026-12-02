@@ -56,7 +56,7 @@ One Comfort Window module in octopus-app owns the rule. It answers two questions
   - a 00:00 close, and a close equal to the opening;
   - `stored_span` and `settled_from` for an overnight window and a same-day window, in winter and in summer, and on the clock-change days 2026-03-29 and 2026-10-25;
   - `open_from` including yesterday's still-open window, and leaving out one that has closed.
-- The two existing `comfort_window` tests in the Room Forecast tests move to the new module's tests, rewritten against `of`.
+- The default-windows `comfort_window` test in the Room Forecast tests moves to the new module's tests, rewritten against `of` and covering all seven weekdays. The pinned-windows test is dropped: the seven-day test checks every weekday lookup, and the 00:00 close has its own test.
 - **Regression net:** the existing Room Forecast, Room Forecast job (including schedule slots and day-ahead) and Comfort Day job tests stay as they are, apart from the mechanical `WindowTimes` rename in fixtures and config tests.
 - **Behaviour-neutral proof:** a throwaway script, outside the suite and kept in the session scratchpad, runs the old functions (`comfort_window` plus `naive_utc_of`, `_settled_from`, `evidence_end`, `_tail_of`'s close, `_held_spans`' window selection) and the new module side by side. It covers generated weekday windows (overnight, same-day, 00:00, equal ends) and dates across 2026, including both clock changes, and requires zero mismatches. Prior art: step 1's Weekly Schedule refactor (#860).
 - Tests follow the existing style in the Room Forecast tests: plain functions, dates pinned in November with explicit summer and clock-change cases.
