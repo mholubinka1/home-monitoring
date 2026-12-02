@@ -3,6 +3,7 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
+from common import local_day
 from common.local_day import (
     DEFAULT_TIMEZONE,
     expected_half_hour_count,
@@ -151,3 +152,37 @@ def test_with_new_york_configured_the_us_clock_change_days_have_23_and_25_stamps
 
     assert len(hour_end_stamps(date(2026, 3, 8))) == 23
     assert len(hour_end_stamps(date(2026, 11, 1))) == 25
+
+
+def test_the_spring_change_day_is_23_hours_long_between_its_stored_midnights() -> None:
+    starts = local_day.naive_utc_start_of_local_day(date(2026, 3, 29))
+    next_starts = local_day.naive_utc_start_of_local_day(date(2026, 3, 30))
+
+    assert starts == datetime(2026, 3, 29, 0, 0)
+    assert next_starts == datetime(2026, 3, 29, 23, 0)
+
+
+def test_a_stored_summer_instant_is_an_hour_ahead_on_the_local_clock() -> None:
+    stored = datetime(2026, 7, 20, 5, 40)  # naive UTC, as a database row holds it
+
+    assert local_day.local_wall_time_of(stored) == datetime(2026, 7, 20, 6, 40)
+
+
+def test_minutes_past_local_midnight_round_up_only_when_asked() -> None:
+    stored = datetime(2026, 7, 20, 5, 25, 30)  # 06:25:30 on the local clock
+
+    assert local_day.minutes_past_local_midnight(stored) == 385
+    assert local_day.minutes_past_local_midnight(stored, round_up=True) == 386
+
+
+def test_a_span_starting_in_the_spring_changes_skipped_hour_never_ends_before_it_starts() -> (
+    None
+):
+    # 01:00-02:00 local on 2026-03-29 never happens: 01:30 reads as 01:30 UTC,
+    # while 02:10 BST is 01:10 UTC, earlier than the start.
+    starts, ends = local_day.naive_utc_span_of(
+        datetime(2026, 3, 29, 1, 30), datetime(2026, 3, 29, 2, 10)
+    )
+
+    assert starts == datetime(2026, 3, 29, 1, 30)
+    assert ends == starts

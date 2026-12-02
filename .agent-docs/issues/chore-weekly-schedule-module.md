@@ -21,11 +21,11 @@ The Comfort Day job, the Heating Interval job and the Room Forecast job switch t
 
 ### Acceptance criteria
 
-- [ ] Given the spring clock change, when a local day's start is asked for 29 March and 30 March, then they are 23 hours apart as stored instants.
-- [ ] Given a stored instant in summer time, when it is asked as local wall time, then it is one hour ahead of the stored value.
-- [ ] Given an instant at 06:25:30 local, when minutes past local midnight are asked rounded up, then the answer is 386, and 385 without rounding up.
-- [ ] Given a local span that ends inside the spring change's skipped hour, when it is asked as stored instants, then its end is never before its start.
-- [ ] Given the Comfort Day, Heating Interval and Room Forecast job tests, when they run after the switch, then they pass unedited.
+- [x] Given the spring clock change, when a local day's start is asked for 29 March and 30 March, then they are 23 hours apart as stored instants.
+- [x] Given a stored instant in summer time, when it is asked as local wall time, then it is one hour ahead of the stored value.
+- [x] Given an instant at 06:25:30 local, when minutes past local midnight are asked rounded up, then the answer is 386, and 385 without rounding up.
+- [x] Given a local span that ends inside the spring change's skipped hour, when it is asked as stored instants, then its end is never before its start.
+- [x] Given the Comfort Day, Heating Interval and Room Forecast job tests, when they run after the switch, then they pass unedited.
 
 ---
 

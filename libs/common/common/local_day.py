@@ -47,6 +47,28 @@ def start_of_local_day(local_date: date) -> datetime:
     ).astimezone(UTC)
 
 
+def naive_utc_start_of_local_day(local_date: date) -> datetime:
+    """Midnight starting the local day, as naive UTC (the stored form)."""
+    return start_of_local_day(local_date).replace(tzinfo=None)
+
+
+def local_wall_time_of(instant: datetime) -> datetime:
+    """An instant as naive local wall-clock time; a naive one is UTC."""
+    if instant.tzinfo is None:
+        instant = instant.replace(tzinfo=UTC)
+    return instant.astimezone(_active_zone).replace(tzinfo=None)
+
+
+def minutes_past_local_midnight(instant: datetime, round_up: bool = False) -> int:
+    """Whole minutes since local midnight of an instant (a naive one is UTC),
+    rounded down, or up when round_up and seconds are left over."""
+    local = local_wall_time_of(instant)
+    minutes = local.hour * 60 + local.minute
+    if round_up and (local.second or local.microsecond):
+        minutes += 1
+    return minutes
+
+
 def naive_utc_of(local: datetime) -> datetime:
     """A naive local wall-clock time as naive UTC."""
     return local.replace(tzinfo=_active_zone).astimezone(UTC).replace(tzinfo=None)
@@ -70,3 +92,12 @@ def hour_end_stamps(local_date: date) -> list[datetime]:
         stamps.append(stamp)
         stamp += ONE_HOUR
     return stamps
+
+
+def naive_utc_span_of(
+    local_start: datetime, local_end: datetime
+) -> tuple[datetime, datetime]:
+    """A naive local span as naive UTC, the end never before the start: a start
+    inside a clock change's skipped hour maps later than the end can."""
+    starts = naive_utc_of(local_start)
+    return starts, max(starts, naive_utc_of(local_end))

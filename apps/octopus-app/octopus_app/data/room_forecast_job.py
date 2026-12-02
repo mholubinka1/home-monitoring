@@ -103,8 +103,8 @@ class RoomForecastJob:
         reading, to the end of tomorrow's local day, stored every 10 minutes."""
         now = (now or datetime.now(UTC)).astimezone(UTC)
         today = local_day.to_local_date(now)
-        end = _naive_utc_start_of(today + 2 * ONE_DAY)
-        tomorrow = (_naive_utc_start_of(today + ONE_DAY), end)
+        end = local_day.naive_utc_start_of_local_day(today + 2 * ONE_DAY)
+        tomorrow = (local_day.naive_utc_start_of_local_day(today + ONE_DAY), end)
         built = self._inputs(now, end, tomorrow)
         if built is None:
             return
@@ -120,11 +120,11 @@ class RoomForecastJob:
         without them (the log says why) raises DayAheadNotCalculated, so the job
         records a failure and the next tick retries."""
         now = (now or datetime.now(UTC)).astimezone(UTC)
-        if _local(now.replace(tzinfo=None)).hour != 0:
+        if local_day.local_wall_time_of(now).hour != 0:
             return False
         today = local_day.to_local_date(now)
-        midnight = _naive_utc_start_of(today)
-        end = _naive_utc_start_of(today + ONE_DAY)
+        midnight = local_day.naive_utc_start_of_local_day(today)
+        end = local_day.naive_utc_start_of_local_day(today + ONE_DAY)
         missing = self._scenarios_without_midnight_rows(midnight, end)
         if not missing:
             return False
@@ -225,12 +225,14 @@ class RoomForecastJob:
         inputs = _Inputs(
             model,
             room_forecast.Start(
-                status[1], _local(status[0]), self._recorded_demand(model, status[0])
+                status[1],
+                local_day.local_wall_time_of(status[0]),
+                self._recorded_demand(model, status[0]),
             ),
             hours,
             [
                 room_forecast.ForecastHour(
-                    _local(hour),
+                    local_day.local_wall_time_of(hour),
                     weather[hour].temp,
                     weather[hour + ONE_HOUR].temp,
                     (weather[hour + ONE_HOUR].radiation or 0.0) / WATTS_PER_KILOWATT,
@@ -284,7 +286,7 @@ class RoomForecastJob:
         for day in (today, today + ONE_DAY):
             # A slot inside a clock change's skipped hour can have no length: dropped.
             instants = [
-                (slot, *_instants_of(slot))
+                (slot, *local_day.naive_utc_span_of(slot.start, slot.end))
                 for slot in room_forecast.schedule_slots(schedule, day)
             ]
             kept = [item for item in instants if item[2] > item[1]]
@@ -346,7 +348,7 @@ class RoomForecastJob:
         for day, slot in room_forecast.plan_slots(
             inputs.model, inputs.start, inputs.weather, target, self._windows
         ):
-            starts_at, ends_at = _instants_of(slot)
+            starts_at, ends_at = local_day.naive_utc_span_of(slot.start, slot.end)
             if ends_at <= starts_at:
                 continue
             # One plan slot a day, so at most one is stored.
@@ -399,7 +401,7 @@ class RoomForecastJob:
         # cover every minute of the day (a weather gap) leaves the earlier rows,
         # so a frozen day is never shortened.
         day_start, day_end = inputs.day_ahead_day
-        day = _local(day_start).date()
+        day = local_day.local_wall_time_of(day_start).date()
         done = self._mariadb.read_day_ahead_computed_at(scenario, day_start, day_end)
         if done is not None and done >= day_start:
             logger.info(
@@ -542,28 +544,6 @@ def _stored_start_of(moment: datetime) -> datetime:
         minute=moment.minute // STORED_MINUTES * STORED_MINUTES,
         second=0,
         microsecond=0,
-    )
-
-
-def _naive_utc_start_of(day: date) -> datetime:
-    """Midnight starting the local day, as naive UTC."""
-    return local_day.start_of_local_day(day).astimezone(UTC).replace(tzinfo=None)
-
-
-def _instants_of(slot: room_forecast.Slot) -> tuple[datetime, datetime]:
-    """A slot's naive local start and end as naive UTC, the end never before the
-    start (a boundary inside a clock change's skipped hour maps to an earlier
-    instant)."""
-    starts = local_day.naive_utc_of(slot.start)
-    return starts, max(starts, local_day.naive_utc_of(slot.end))
-
-
-def _local(moment: datetime) -> datetime:
-    """A naive UTC moment as naive local wall-clock time."""
-    return (
-        moment.replace(tzinfo=UTC)
-        .astimezone(local_day.get_local_timezone())
-        .replace(tzinfo=None)
     )
 
 
