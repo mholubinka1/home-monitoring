@@ -126,6 +126,8 @@ class RoomForecastJob:
         missing = self._scenarios_without_midnight_rows(midnight, end)
         if not missing:
             return False
+        # As at midnight: midnight bounds the reading, and the day's own range
+        # takes the place of "tomorrow" as the day whose rows are stored.
         built = self._inputs(
             midnight.replace(tzinfo=UTC),
             end,
