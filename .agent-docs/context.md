@@ -293,7 +293,11 @@ hive-app's poll of the Hive thermostat via the community `apyhiveapi` library (n
 _Avoid_: thermostat status, Hive state
 
 **Weekly Schedule**:
-Hive's full seven-day heating schedule as programmed, stored by hive-app one row each time it changes. The schedule stored with each Heating Status poll is only the now, next and later slots.
+Hive's full seven-day heating schedule as programmed, stored by hive-app one row each time it changes. The schedule stored with each Heating Status poll is only the now, next and later slots. Both apps read and write it through `common.weekly_schedule`, which holds its midnight and clock-change rules.
+
+**Plan Slot**:
+One Comfort Plan slot: the local day its Comfort Window opened on, its start and end as stored instants, and its target. A slot running past midnight still belongs to its opening day. octopus-app stores them in `room_forecast_slot`; hive-app writes them into the Comfort Schedule.
+_Avoid_: plan row, schedule slot (a Weekly Schedule entry)
 
 **Waking-Hours Indoor Average**:
 The Daily Outdoor Temperature Band's indoor line: the mean `current_temp` of Heating Status polls between the dashboard's Wake Up and Bedtime hours (defaults 7 and 23, London time), plotted only when at least 80% of the expected polls exist.
