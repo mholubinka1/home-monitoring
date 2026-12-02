@@ -285,3 +285,54 @@ def test_a_hold_at_midnight_does_not_reach_the_current_day_ahead(
 
     # Then Wednesday's current day-ahead rows follow the schedule and heat
     assert sum(row.on_minutes for row in day_ahead_rows(client, "current")) > 0
+
+
+# In June London is on BST, so local midnight is 23:00 UTC the evening before.
+THURSDAY_JUNE_MIDNIGHT = datetime(2026, 6, 10, 23, 0, tzinfo=UTC)
+
+
+def seed_june_inputs(client: MariaDBClient) -> None:
+    """Thursday 11 June's schedule, weather and a comfort temperature, and a
+    reading at 23:58 BST on Wednesday."""
+    seed_schedule(client, weekly_schedule({"thursday": 19.0}))
+    seed_weather_forecast(
+        client, first=datetime(2026, 6, 10, 20), last=datetime(2026, 6, 12, 0)
+    )
+    seed_comfort(client, date(2026, 6, 10), 19.0)
+    seed_reading(client, THURSDAY_JUNE_MIDNIGHT - timedelta(minutes=2), room=18.0)
+
+
+def test_in_summer_time_the_check_calculates_the_bst_day_from_its_midnight(
+    client: MariaDBClient,
+) -> None:
+    # Given everything a calculation needs on Wednesday night in June
+    seed_june_inputs(client)
+
+    # When the check runs at 00:10 BST (23:10 UTC)
+    attempted = RoomForecastJob(client, REGION, PINNED_WINDOWS).refresh_day_ahead(
+        THURSDAY_JUNE_MIDNIGHT + timedelta(minutes=10)
+    )
+
+    # Then Thursday's rows run from 23:00 UTC on Wednesday for the whole BST day
+    assert attempted is True
+    for scenario in ("current", "plan"):
+        rows = day_ahead_rows(client, scenario)
+        assert len(rows) == 144
+        assert rows[0].starts_at == THURSDAY_JUNE_MIDNIGHT.replace(tzinfo=None)
+        assert rows[-1].starts_at == datetime(2026, 6, 11, 22, 50)
+
+
+def test_in_summer_time_2350_bst_is_still_the_day_before(
+    client: MariaDBClient,
+) -> None:
+    # Given everything a calculation needs on Wednesday night in June
+    seed_june_inputs(client)
+
+    # When the check runs at 23:50 BST (22:50 UTC)
+    attempted = RoomForecastJob(client, REGION, PINNED_WINDOWS).refresh_day_ahead(
+        THURSDAY_JUNE_MIDNIGHT - timedelta(minutes=10)
+    )
+
+    # Then nothing is attempted
+    assert attempted is False
+    assert stored(client) == {"current": [], "plan": []}
