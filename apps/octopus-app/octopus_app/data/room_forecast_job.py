@@ -45,6 +45,17 @@ STORED_SPAN = timedelta(minutes=STORED_MINUTES)
 _Status = tuple[datetime, float | None, str | None, float | None, bool | None]
 
 
+class DayAheadNotCalculated(RuntimeError):
+    """A midnight attempt left scenarios without their Day-Ahead Forecast; the
+    earlier (fallback) rows stay."""
+
+    def __init__(self, day: date, scenarios: list[str]) -> None:
+        super().__init__(
+            f"The day-ahead forecast of {day} was not calculated at midnight for: "
+            f"{', '.join(scenarios)}"
+        )
+
+
 class _UnitRates:
     """The gas unit rate by hour start, each hour read once for a whole run."""
 
@@ -102,7 +113,10 @@ class RoomForecastJob:
     def refresh_day_ahead(self, now: datetime | None = None) -> bool:
         """Calculates the local day's Day-Ahead Forecast as at that day's midnight,
         writing only that day's day-ahead rows. Returns whether it attempted a
-        calculation, which it does only from 00:00 to 01:00 local time."""
+        calculation, which it does only from 00:00 to 01:00 local time and only
+        while a scenario lacks its midnight rows. An attempt that leaves a scenario
+        without them (the log says why) raises DayAheadNotCalculated, so the job
+        records a failure and the next tick retries."""
         now = (now or datetime.now(UTC)).astimezone(UTC)
         if _local(now.replace(tzinfo=None)).hour != 0:
             return False
@@ -119,7 +133,7 @@ class RoomForecastJob:
             computed_at=now.replace(tzinfo=None),
         )
         if built is None:
-            return False
+            raise DayAheadNotCalculated(today, missing)
         inputs, _ = built
         schedule = room_forecast.parse_schedule(
             self._mariadb.read_latest_heating_schedule()
@@ -138,6 +152,9 @@ class RoomForecastJob:
             self._store_day_ahead(
                 PLAN, inputs, self._interval_rows(PLAN, inputs, planned)
             )
+        still_missing = self._scenarios_without_midnight_rows(midnight, end)
+        if still_missing:
+            raise DayAheadNotCalculated(today, still_missing)
         return True
 
     def _scenarios_without_midnight_rows(

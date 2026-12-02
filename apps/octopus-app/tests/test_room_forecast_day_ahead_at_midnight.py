@@ -11,7 +11,7 @@ import pytest
 
 from octopus_app.data.mysql import model
 from octopus_app.data.mysql.client import MariaDBClient
-from octopus_app.data.room_forecast_job import RoomForecastJob
+from octopus_app.data.room_forecast_job import DayAheadNotCalculated, RoomForecastJob
 
 from .room_forecast_fixtures import (  # noqa: F401  # pylint: disable=unused-import
     PINNED_WINDOWS,
@@ -153,10 +153,10 @@ def test_a_stale_reading_keeps_the_fallback_until_a_later_tick_finds_one_before_
     seed_reading(client, datetime(2026, 11, 17, 23, 20, tzinfo=UTC), room=18.0)
     fallback = stored(client)
 
-    # When the check runs at midnight
-    job.refresh_day_ahead(WEDNESDAY_MIDNIGHT)
-
-    # Then the fallback rows stay
+    # When the check runs at midnight, then the attempt fails, naming both
+    # scenarios, and the fallback rows stay
+    with pytest.raises(DayAheadNotCalculated, match="current, plan"):
+        job.refresh_day_ahead(WEDNESDAY_MIDNIGHT)
     assert stored(client) == fallback
 
     # And when the 23:58 reading arrives late, together with one after midnight,
@@ -207,10 +207,11 @@ def test_with_no_comfort_temperature_current_is_calculated_and_the_plan_fallback
         session.query(model.comfort_day).delete()
     seed_reading(client, WEDNESDAY_MIDNIGHT - timedelta(minutes=2), room=18.0)
 
-    # When the check runs at midnight
-    job.refresh_day_ahead(WEDNESDAY_MIDNIGHT)
+    # When the check runs at midnight, then the attempt fails for the plan only
+    with pytest.raises(DayAheadNotCalculated, match="plan$"):
+        job.refresh_day_ahead(WEDNESDAY_MIDNIGHT)
 
-    # Then current is calculated at midnight and the plan keeps its fallback
+    # And current is calculated at midnight and the plan keeps its fallback
     assert {at for _, at in stored(client)["current"]} == {
         WEDNESDAY_MIDNIGHT.replace(tzinfo=None)
     }
@@ -228,12 +229,12 @@ def test_a_weather_gap_during_the_day_stores_nothing_for_it(
     seed_comfort(client, TUESDAY, 19.0)
     seed_reading(client, WEDNESDAY_MIDNIGHT - timedelta(minutes=2), room=18.0)
 
-    # When the check runs at midnight
-    RoomForecastJob(client, REGION, PINNED_WINDOWS).refresh_day_ahead(
-        WEDNESDAY_MIDNIGHT
-    )
-
-    # Then neither scenario stores a partial day
+    # When the check runs at midnight, then the attempt fails and neither scenario
+    # stores a partial day
+    with pytest.raises(DayAheadNotCalculated, match="current, plan"):
+        RoomForecastJob(client, REGION, PINNED_WINDOWS).refresh_day_ahead(
+            WEDNESDAY_MIDNIGHT
+        )
     assert stored(client) == {"current": [], "plan": []}
 
 
