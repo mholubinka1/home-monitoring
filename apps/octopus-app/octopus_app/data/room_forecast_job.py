@@ -162,17 +162,12 @@ class RoomForecastJob:
     ) -> list[str]:
         """The scenarios with no day-ahead rows for [midnight, end) calculated at
         or after midnight."""
-        return [
-            scenario
-            for scenario in (CURRENT, PLAN)
-            if (
-                done := self._mariadb.read_day_ahead_computed_at(
-                    scenario, midnight, end
-                )
-            )
-            is None
-            or done < midnight
-        ]
+        missing = []
+        for scenario in (CURRENT, PLAN):
+            done = self._mariadb.read_day_ahead_computed_at(scenario, midnight, end)
+            if done is None or done < midnight:
+                missing.append(scenario)
+        return missing
 
     def _inputs(
         self,

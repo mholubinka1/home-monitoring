@@ -238,6 +238,32 @@ def test_a_weather_gap_during_the_day_stores_nothing_for_it(
     assert stored(client) == {"current": [], "plan": []}
 
 
+def test_an_unreadable_schedule_at_midnight_keeps_the_current_fallback(
+    client: MariaDBClient,
+) -> None:
+    # Given Wednesday's fallback rows from the 22:00 run, then Hive's schedule
+    # becomes unreadable before midnight
+    seed_midnight_inputs(client)
+    evening = datetime(2026, 11, 17, 22, 0, tzinfo=UTC)
+    seed_reading(client, evening - timedelta(minutes=5), room=18.0)
+    job = RoomForecastJob(client, REGION, PINNED_WINDOWS)
+    job.refresh(evening)
+    current_fallback = stored(client)["current"]
+    assert current_fallback
+    seed_schedule(client, {"monday": "not slots"})
+    seed_reading(client, WEDNESDAY_MIDNIGHT - timedelta(minutes=2), room=18.0)
+
+    # When the check runs at midnight, then the attempt fails for current only
+    with pytest.raises(DayAheadNotCalculated, match="current$"):
+        job.refresh_day_ahead(WEDNESDAY_MIDNIGHT)
+
+    # And current keeps its fallback while the plan is calculated at midnight
+    assert stored(client)["current"] == current_fallback
+    assert {at for _, at in stored(client)["plan"]} == {
+        WEDNESDAY_MIDNIGHT.replace(tzinfo=None)
+    }
+
+
 def test_a_hold_at_midnight_does_not_reach_the_current_day_ahead(
     client: MariaDBClient,
 ) -> None:
