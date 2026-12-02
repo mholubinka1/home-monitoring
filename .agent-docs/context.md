@@ -273,7 +273,7 @@ The predicted room temperature to the end of tomorrow, run forward in 2-minute s
 _Avoid_: indoor forecast, temperature forecast (ambiguous with Weather Forecast)
 
 **Day-Ahead Forecast**:
-The Room Forecast for a day as it stood when that day began, never changed afterwards, so past days can be compared with what happened.
+The Room Forecast for a local day calculated at that day's midnight from the room as it then was, under the Hive schedule as programmed (never a hold or OFF in force) and under the Comfort Plan, so each day can be compared with what happened. When no calculation succeeds by 01:00, the last forecast made before midnight stands in, if one exists.
 
 **Comfort Plan**:
 The least heating that keeps the room at the Comfort Temperature throughout the Comfort Window, including the pre-heat. It switches on and off on 2-minute marks, the thermostat's reading interval. Once the Comfort Schedule is enabled it is written to Hive; until then it is advice only.

@@ -719,17 +719,17 @@ Not yet run against MariaDB: it is checked in the single end-of-plan dashboard r
 
 ### Daily Cost: Schedules vs Actual (time series)
 
-Three lines of daily gas cost of the heating, in pounds, for the last 30 completed London days; today is never shown. All three are heating only at the gas unit rate with no standing charge, so they are comparable and the gaps between them are about the schedule, not the bill. **Current Schedule (estimated)** and **Comfort Schedule (estimated)** are the sums of `room_forecast_interval.cost_gbp` for the `day_ahead` rows of the `current` and `plan` scenarios: the [Day-Ahead Forecast](../../../.agent-docs/context.md) as the last run before each day began left it (the job rewrites tomorrow's rows every run until midnight), never the `live` rows, which are replaced every hour. **Actual** is the sum of `heating_interval.cost_gbp` over both sources (measured and estimated), so a day whose gas has not arrived yet is still drawn from the minutes on. Off half-hours are rows with a cost of zero and count towards the day's minutes.
+Three lines of daily gas cost of the heating, in pounds, for the last 30 London days and today. All three are heating only at the gas unit rate with no standing charge, so they are comparable and the gaps between them are about the schedule, not the bill. **Current Schedule (estimated)** and **Comfort Schedule (estimated)** are the sums of `room_forecast_interval.cost_gbp` for the `day_ahead` rows of the `current` and `plan` scenarios. These rows are the [Day-Ahead Forecast](../../../.agent-docs/context.md) calculated at each day's midnight from the room as it then was, under the Hive schedule as programmed (an Away Override or OFF in force is ignored) and under the Comfort Plan ([ADR-0044](../../../.agent-docs/adr/0044-the-day-ahead-forecast-is-calculated-at-midnight-under-the-programmed-schedule.md)). If no midnight calculation succeeds by 01:00, the last forecast made before midnight stands in, if one exists. The panel never reads the `live` rows, which are replaced every hour. Days up to 2 December 2026 follow the old rule: the forecast as the last evening run left it, which could carry an Away Override and show £0. **Actual** is the sum of `heating_interval.cost_gbp` over both sources (measured and estimated), so a day whose gas has not arrived yet is still drawn from the minutes on. Off half-hours are rows with a cost of zero and count towards the day's minutes.
 
 A line has a point for a London day only when the minutes covered by its priced rows (each row's `ends_at` less its `starts_at`) equal the minutes in that day (1,380, 1,440 or 1,500 across clock changes), so a day with a missing half-hour (too few Hive readings for `heating_interval`) or an unpriced one (no gas rate) is a gap in that line, never a partial total and never a zero. The rule is applied per line, so one line can be a gap while another is drawn. The estimated lines start with the first stored `day_ahead` rows (about 2026-11-16) and fill in one day at a time; nothing is backfilled, while Actual shows every day whose priced `heating_interval` rows cover all of its minutes (the first run rebuilds its history from the thermostat polls).
 
-The window is fixed in the query, from London midnight 30 days ago up to, not including, London midnight today, so changing a relative dashboard time range never changes it. The panel's relative time override of 31 days only makes the axis long enough: each day's point sits at London noon, and the oldest day's noon is always less than 31 days before now. The query therefore uses no `$__timeFilter`. **Limit:** Grafana applies that override only while the dashboard range is relative. If the dashboard is zoomed or set to an absolute from and to, the override is ignored and the axis follows the selected range, so only the days inside it are drawn (the query itself still returns the same 30 days). Go back to a relative range such as the default to see the whole window. It reads only the two small tables `room_forecast_interval` (at most about 8,600 `day_ahead` rows in the window: 144 a day for each of two scenarios) and `heating_interval` (about 48 rows a day), so it does no heavy work on the Pi.
+The window is fixed in the query, from London midnight 30 days ago up to, not including, London midnight tomorrow, so changing a relative dashboard time range never changes it. Today's estimates show from midnight, and today's Actual is left out by the complete-day rule until the day is over. The panel's relative time override of 31 days only makes the axis long enough: each day's point sits at its London midnight, so today's point is on the axis all day, and the oldest day's midnight is less than 31 days before now, except in the last hour of the day during the month after the October clock change, when that midnight was still on BST and the oldest point briefly drops off the axis. The query therefore uses no `$__timeFilter`. **Limit:** Grafana applies that override only while the dashboard range is relative. If the dashboard is zoomed or set to an absolute from and to, the override is ignored and the axis follows the selected range, so only the days inside it are drawn (the query itself still returns the same 30 days). Go back to a relative range such as the default to see the whole window. It reads only the two small tables `room_forecast_interval` (at most about 8,600 `day_ahead` rows in the window: 144 a day for each of two scenarios) and `heating_interval` (about 48 rows a day), so it does no heavy work on the Pi.
 
 ```sql
 WITH bounds AS (
   SELECT
     CONVERT_TZ(CAST(DATE_SUB(DATE(CONVERT_TZ(UTC_TIMESTAMP(), 'UTC', '${timezone}')), INTERVAL 30 DAY) AS DATETIME), '${timezone}', 'UTC') AS from_utc,
-    CONVERT_TZ(CAST(DATE(CONVERT_TZ(UTC_TIMESTAMP(), 'UTC', '${timezone}')) AS DATETIME), '${timezone}', 'UTC') AS to_utc
+    CONVERT_TZ(CAST(DATE(CONVERT_TZ(UTC_TIMESTAMP(), 'UTC', '${timezone}')) + INTERVAL 1 DAY AS DATETIME), '${timezone}', 'UTC') AS to_utc
 ),
 spans AS (
   SELECT 'current' AS series, r.starts_at, r.ends_at, r.cost_gbp
@@ -772,7 +772,7 @@ daily AS (
   )
 )
 SELECT
-  CONVERT_TZ(CAST(day AS DATETIME) + INTERVAL 12 HOUR, '${timezone}', 'UTC') AS time,
+  CONVERT_TZ(CAST(day AS DATETIME), '${timezone}', 'UTC') AS time,
   MAX(CASE WHEN series = 'current' THEN ROUND(cost, 4) END) AS current_cost,
   MAX(CASE WHEN series = 'plan' THEN ROUND(cost, 4) END) AS plan_cost,
   MAX(CASE WHEN series = 'actual' THEN ROUND(cost, 4) END) AS actual_cost
@@ -781,7 +781,7 @@ GROUP BY day
 ORDER BY day;
 ```
 
-**Not yet checked against the Pi.** Checked once, read-only, on a throwaway copy of the database in the final dashboard review (never on the live MariaDB, which has a 512 MB limit). The tables are filled by octopus-app's hourly jobs, so no app deploy is needed; import the dashboard.
+**Not yet checked against the Pi.** Checked once, read-only, on a throwaway copy of the database in the final dashboard review (never on the live MariaDB, which has a 512 MB limit). The midnight calculation needs octopus-app deployed first; the first midnight estimate is the first local midnight after the deploy. Then import the dashboard.
 
 ### Presence (state timeline)
 

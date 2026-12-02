@@ -22,12 +22,14 @@ from octopus_app.data.mysql import model
 from octopus_app.data.mysql.client import MariaDBClient
 from octopus_app.data.pricing import PricingRetriever
 from octopus_app.data.pruning import DataPruner
+from octopus_app.data.room_forecast_job import RoomForecastJob
 from octopus_app.main import (
     HEATING_MODEL_JOB,
     PRUNE_OLD_DATA_JOB,
     register_agile_forecast_refresh_job,
     register_cost_forecast_refresh_job,
     register_daily_consumption_job,
+    register_day_ahead_forecast_job,
     register_jobs,
     register_pricing_job,
     run_backfill_at_startup,
@@ -912,3 +914,61 @@ def test_run_initial_heating_model_sync_does_not_propagate_a_startup_failure() -
     heating.refresh.side_effect = RuntimeError("fit exploded")
 
     run_initial_heating_model_sync(heating)
+
+
+def day_ahead_job_runs(client: MariaDBClient) -> list[tuple[str, str]]:
+    with client.session_read_scope() as session:
+        return [
+            (run.job_name, run.status)
+            for run in session.query(model.job_run)
+            .filter(model.job_run.job_name == "day_ahead_forecast")
+            .all()
+        ]
+
+
+def test_the_day_ahead_forecast_check_is_registered_every_ten_minutes(
+    mariadb_client: MariaDBClient,
+) -> None:
+    job = register_day_ahead_forecast_job(
+        Scheduler(), Mock(spec=RoomForecastJob), mariadb_client
+    )
+
+    assert job.interval == 10
+    assert job.unit == "minutes"
+
+
+def test_a_tick_that_attempts_a_midnight_calculation_records_a_successful_run(
+    mariadb_client: MariaDBClient,
+) -> None:
+    room_forecast = Mock(spec=RoomForecastJob)
+    room_forecast.refresh_day_ahead.return_value = True
+
+    job = register_day_ahead_forecast_job(Scheduler(), room_forecast, mariadb_client)
+    job.run().join()
+
+    assert day_ahead_job_runs(mariadb_client) == [("day_ahead_forecast", "success")]
+
+
+def test_a_tick_with_nothing_to_attempt_records_no_run(
+    mariadb_client: MariaDBClient,
+) -> None:
+    room_forecast = Mock(spec=RoomForecastJob)
+    room_forecast.refresh_day_ahead.return_value = False
+
+    job = register_day_ahead_forecast_job(Scheduler(), room_forecast, mariadb_client)
+    job.run().join()
+
+    assert not day_ahead_job_runs(mariadb_client)
+
+
+def test_a_failing_midnight_calculation_records_a_failed_run_and_waits_for_the_next_tick(
+    mariadb_client: MariaDBClient,
+) -> None:
+    room_forecast = Mock(spec=RoomForecastJob)
+    room_forecast.refresh_day_ahead.side_effect = RuntimeError("database gone")
+
+    job = register_day_ahead_forecast_job(Scheduler(), room_forecast, mariadb_client)
+    job.run().join()
+
+    assert day_ahead_job_runs(mariadb_client) == [("day_ahead_forecast", "failure")]
+    assert room_forecast.refresh_day_ahead.call_count == 1
