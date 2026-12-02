@@ -145,17 +145,24 @@ class RoomForecastJob:
             self._mariadb.replace_room_forecast_slots(CURRENT, [])
             return
         self._store_slots(schedule, local_day.to_local_date(inputs.now), inputs.now)
-        planned = room_forecast.hold_forecast(
-            inputs.model,
-            inputs.start,
-            inputs.weather,
-            lambda local: (
-                room_forecast.schedule_target_at_step(schedule, local)
-                if held is None
-                else held
-            ),
+
+        def forecast(
+            target_of: Callable[[datetime], float],
+        ) -> list[room_forecast.PlannedStep]:
+            return room_forecast.hold_forecast(
+                inputs.model, inputs.start, inputs.weather, target_of
+            )
+
+        programmed = forecast(
+            lambda local: room_forecast.schedule_target_at_step(schedule, local)
         )
-        self._store(CURRENT, inputs, planned)
+        # A hold shapes the live line only: the Day-Ahead Forecast always follows
+        # the schedule as programmed (ADR-0044).
+        if held is None:
+            self._store(CURRENT, inputs, programmed)
+        else:
+            hold = held
+            self._store(CURRENT, inputs, forecast(lambda _: hold), programmed)
 
     def _store_slots(
         self, schedule: room_forecast.Schedule, today: date, now: datetime
@@ -255,10 +262,13 @@ class RoomForecastJob:
         scenario: str,
         inputs: _Inputs,
         planned: list[room_forecast.PlannedStep],
+        day_ahead_planned: list[room_forecast.PlannedStep] | None = None,
     ) -> None:
         rows = self._interval_rows(scenario, inputs, planned)
         self._mariadb.replace_room_forecast(LIVE, scenario, rows)
         logger.info(f"Room forecast: stored {len(rows)} {scenario} row(s).")
+        if day_ahead_planned is not None:
+            rows = self._interval_rows(scenario, inputs, day_ahead_planned)
         # Tomorrow's rows are also kept as the day-ahead forecast: rewritten by
         # each run until midnight, then no run touches them again. A run that
         # does not cover every minute of tomorrow (a weather gap) leaves the
