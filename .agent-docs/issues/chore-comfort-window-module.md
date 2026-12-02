@@ -1,3 +1,5 @@
+> Work complete — PR ready to merge.
+
 # Issues: chore-comfort-window-module
 
 ## Comfort Window module, with the Room Forecast switched to it
