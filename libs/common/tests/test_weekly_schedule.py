@@ -161,6 +161,20 @@ def test_a_slot_past_midnight_closes_at_2359_and_its_tail_opens_the_next_day() -
         {"start": 540, "value": {"target": AWAY}},
     ]
     assert not kept
+    # Read back, the evening holds across midnight but for the 23:59 minute, when
+    # Friday's close (a start must be 0-1439) holds the Away Temperature.
+    read_back = WeeklySchedule(payload)
+    assert read_back.day_slots(friday)[-2:] == [
+        ScheduleSlot(
+            datetime(2026, 11, 20, 23, 0), datetime(2026, 11, 20, 23, 59), 19.0
+        ),
+        ScheduleSlot(
+            datetime(2026, 11, 20, 23, 59), datetime(2026, 11, 21, 0, 0), AWAY
+        ),
+    ]
+    assert read_back.day_slots(saturday)[0] == ScheduleSlot(
+        datetime(2026, 11, 21, 0, 0), datetime(2026, 11, 21, 0, 30), 19.0
+    )
 
 
 def test_days_the_plan_does_not_replace_go_back_exactly_as_hive_sent_them() -> None:
@@ -182,28 +196,61 @@ def test_days_the_plan_does_not_replace_go_back_exactly_as_hive_sent_them() -> N
             ]
 
 
+def _with_thursday(entries: object) -> dict[str, Any]:
+    return {**_hive_week(), "thursday": entries}
+
+
 @pytest.mark.parametrize(
-    ("thursday", "message"),
+    ("payload", "message"),
     [
-        ([(0, 7.0), (340, 19.3)], "thursday has a target that is not in half degrees"),
         (
-            [(0, 7.0), (340, 19.0), (340, 7.0)],
+            {k: v for k, v in _hive_week().items() if k != "sunday"},
+            "the week must hold exactly the seven lowercase weekdays",
+        ),
+        (_with_thursday("no entries"), "thursday is not a list of entries"),
+        (_with_thursday([]), "thursday has no entries"),
+        (
+            _with_thursday([{"start": 0, "value": {}}]),
+            "thursday has an entry without a start and a target",
+        ),
+        (
+            _with_thursday([{"start": True, "value": {"target": 7.0}}]),
+            "thursday has a start that is not a minute of the day",
+        ),
+        (
+            _hive_week(thursday=[(0, 7.0), (1440, 19.0)]),
+            "thursday has a start that is not a minute of the day",
+        ),
+        (
+            _hive_week(thursday=[(0, 7.0), (340, 19.0), (340, 7.0)]),
             "thursday has two entries starting at the same minute",
         ),
         (
-            [(0, 7.0), (1440, 19.0)],
-            "thursday has a start that is not a minute of the day",
+            _with_thursday([{"start": 0, "value": {"target": "warm"}}]),
+            "thursday has a target that is not a number",
+        ),
+        (
+            _hive_week(thursday=[(0, 7.0), (340, 19.3)]),
+            "thursday has a target that is not in half degrees",
         ),
     ],
-    ids=["not half degrees", "same minute twice", "start past 23:59"],
+    ids=[
+        "a weekday missing",
+        "day not a list",
+        "day with no entries",
+        "entry without a target",
+        "start a bool",
+        "start past 23:59",
+        "same minute twice",
+        "target not a number",
+        "not half degrees",
+    ],
 )
 def test_a_week_breaking_a_write_rule_is_refused_naming_the_weekday_and_rule(
-    thursday: list[tuple[int, float]], message: str
+    payload: dict[str, Any], message: str
 ) -> None:
-    week = WeeklySchedule(_hive_week(thursday=thursday))
-
     with pytest.raises(weekly_schedule.WeekRuleError, match=message):
-        week.validate()
+        WeeklySchedule(payload).validate()
 
 
 def test_a_week_hive_may_be_sent_passes_validation() -> None:

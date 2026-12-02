@@ -361,9 +361,8 @@ class MariaDBClient(MariaDBClientBase):
         return newest == sql_model.ACTION_AWAY_OVERRIDE
 
     def read_plan_slots(self, days: list[date]) -> list[PlanSlot]:
-        """The PlanSlots of octopus-app's plan slots for
-        these days, by day then position. Its table, so a missing one reads as
-        no rows."""
+        """octopus-app's plan slots for these days, as PlanSlots, by day then
+        position. Its table, so a missing one reads as no rows."""
         slot = room_forecast_slot_table.c
         try:
             with self.session_read_scope() as session:
