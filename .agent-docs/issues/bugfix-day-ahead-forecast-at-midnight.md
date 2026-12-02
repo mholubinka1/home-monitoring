@@ -1,3 +1,5 @@
+> Work complete — PR ready to merge.
+
 # Issues: bugfix-day-ahead-forecast-at-midnight
 
 ## Day-ahead current follows the programmed schedule
