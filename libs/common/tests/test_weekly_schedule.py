@@ -7,6 +7,7 @@ from typing import Any
 
 import pytest
 
+from common import weekly_schedule
 from common.weekly_schedule import WEEKDAYS, ScheduleSlot, WeeklySchedule
 
 
@@ -108,3 +109,117 @@ def test_on_the_autumn_change_the_last_slot_ends_25_hours_after_the_day_starts()
         ScheduleSlot(datetime(2026, 10, 24, 23, 0), datetime(2026, 10, 25, 20, 0), 7.0),
         ScheduleSlot(datetime(2026, 10, 25, 20, 0), datetime(2026, 10, 26, 0, 0), 19.0),
     ]
+
+
+TUESDAY = date(2026, 11, 17)  # winter: stored instants equal the local clock
+AWAY = 10.0
+
+
+def test_a_plan_written_into_the_week_reads_back_as_the_same_slot() -> None:
+    plan = [
+        weekly_schedule.PlanSlot(
+            TUESDAY, datetime(2026, 11, 17, 5, 40), datetime(2026, 11, 17, 6, 25), 19.0
+        )
+    ]
+
+    written, kept = WeeklySchedule(_hive_week()).with_plan(plan, TUESDAY, AWAY)
+    read_back = WeeklySchedule(written.to_payload())
+
+    # Before 05:40 Monday's last entry still holds, as Hive does with no 00:00 entry.
+    assert read_back.day_slots(TUESDAY) == [
+        ScheduleSlot(datetime(2026, 11, 17, 0, 0), datetime(2026, 11, 17, 5, 40), 7.0),
+        ScheduleSlot(
+            datetime(2026, 11, 17, 5, 40), datetime(2026, 11, 17, 6, 25), 19.0
+        ),
+        ScheduleSlot(datetime(2026, 11, 17, 6, 25), datetime(2026, 11, 18, 0, 0), AWAY),
+    ]
+    assert kept == [("wednesday", weekly_schedule.REASON_NO_SLOT)]
+
+
+def test_a_slot_past_midnight_closes_at_2359_and_its_tail_opens_the_next_day() -> None:
+    friday, saturday = date(2026, 11, 20), date(2026, 11, 21)
+    plan = [
+        weekly_schedule.PlanSlot(
+            friday, datetime(2026, 11, 20, 23, 0), datetime(2026, 11, 21, 0, 30), 19.0
+        ),
+        weekly_schedule.PlanSlot(
+            saturday, datetime(2026, 11, 21, 8, 30), datetime(2026, 11, 21, 9, 0), 19.0
+        ),
+    ]
+
+    written, kept = WeeklySchedule(_hive_week()).with_plan(plan, friday, AWAY)
+    payload = written.to_payload()
+
+    assert payload["friday"] == [
+        {"start": 1380, "value": {"target": 19.0}},
+        {"start": 1439, "value": {"target": AWAY}},
+    ]
+    assert payload["saturday"] == [
+        {"start": 0, "value": {"target": 19.0}},
+        {"start": 30, "value": {"target": AWAY}},
+        {"start": 510, "value": {"target": 19.0}},
+        {"start": 540, "value": {"target": AWAY}},
+    ]
+    assert not kept
+
+
+def test_days_the_plan_does_not_replace_go_back_exactly_as_hive_sent_them() -> None:
+    hive = _hive_week(thursday=[(0, 7), (340, 19)])  # integer targets, as Hive may send
+    plan = [
+        weekly_schedule.PlanSlot(
+            TUESDAY, datetime(2026, 11, 17, 5, 40), datetime(2026, 11, 17, 6, 25), 19.0
+        )
+    ]
+
+    written, _ = WeeklySchedule(hive).with_plan(plan, TUESDAY, AWAY)
+    payload = written.to_payload()
+
+    for day in WEEKDAYS:
+        if day != "tuesday":
+            assert payload[day] == hive[day]
+            assert [type(e["value"]["target"]) for e in payload[day]] == [
+                type(e["value"]["target"]) for e in hive[day]
+            ]
+
+
+@pytest.mark.parametrize(
+    ("thursday", "message"),
+    [
+        ([(0, 7.0), (340, 19.3)], "thursday has a target that is not in half degrees"),
+        (
+            [(0, 7.0), (340, 19.0), (340, 7.0)],
+            "thursday has two entries starting at the same minute",
+        ),
+        (
+            [(0, 7.0), (1440, 19.0)],
+            "thursday has a start that is not a minute of the day",
+        ),
+    ],
+    ids=["not half degrees", "same minute twice", "start past 23:59"],
+)
+def test_a_week_breaking_a_write_rule_is_refused_naming_the_weekday_and_rule(
+    thursday: list[tuple[int, float]], message: str
+) -> None:
+    week = WeeklySchedule(_hive_week(thursday=thursday))
+
+    with pytest.raises(weekly_schedule.WeekRuleError, match=message):
+        week.validate()
+
+
+def test_a_week_hive_may_be_sent_passes_validation() -> None:
+    WeeklySchedule(_hive_week(thursday=[(0, 7.0), (340, 19.0), (385, 7.0)])).validate()
+
+
+def test_entry_order_and_int_or_float_targets_do_not_change_the_fingerprint() -> None:
+    ordered = WeeklySchedule(_hive_week(thursday=[(0, 7.0), (340, 19.0)]))
+    shuffled = WeeklySchedule(_hive_week(thursday=[(340, 19), (0, 7)]))
+
+    assert ordered.fingerprint() == shuffled.fingerprint()
+
+
+def test_a_malformed_week_fingerprints_without_raising_and_matches_no_good_week() -> (
+    None
+):
+    malformed = WeeklySchedule({"thursday": [{"start": 0}]})
+
+    assert malformed.fingerprint() != WeeklySchedule(_hive_week()).fingerprint()

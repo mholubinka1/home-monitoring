@@ -81,13 +81,13 @@ HeatingRetriever's build, compare and log path and the Hive client's validation 
 
 ### Acceptance criteria
 
-- [ ] Given a week and a plan slot at 05:40–06:25 at 19 °C for today, when the plan is written into the week and the payload is read back as a new WeeklySchedule, then today's slots are 19 °C from 05:40 to 06:25 and the Away Temperature outside that.
-- [ ] Given a plan slot running from 23:00 to 00:30, when it is written into the week, then its opening day closes at 23:59, and the next day opens at 00:00 with its target until 00:30.
-- [ ] Given Hive's week with an integer target on Thursday, when today's and tomorrow's plan is written into it, then every other day's payload is identical to Hive's.
-- [ ] Given two weeks that differ only in entry order and int-or-float targets, when they are fingerprinted, then the fingerprints match, and a malformed week fingerprints without raising.
-- [ ] Given a week with a target of 19.3 or two entries at the same minute, when it is validated, then `WeekRuleError` names the weekday and the rule.
-- [ ] Given plan slots stored by octopus-app, when hive-app reads them, then each is a Plan Slot with opening day, start, end and target by name.
-- [ ] Given the Comfort Schedule write, sent-week, Hive write and weekly-schedule tests, when they run after the switch, then they pass with only import and Plan Slot shape edits.
+- [x] Given a week and a plan slot at 05:40–06:25 at 19 °C for today, when the plan is written into the week and the payload is read back as a new WeeklySchedule, then today's slots are 19 °C from 05:40 to 06:25 and the Away Temperature outside that.
+- [x] Given a plan slot running from 23:00 to 00:30, when it is written into the week, then its opening day closes at 23:59, and the next day opens at 00:00 with its target until 00:30.
+- [x] Given Hive's week with an integer target on Thursday, when today's and tomorrow's plan is written into it, then every other day's payload is identical to Hive's.
+- [x] Given two weeks that differ only in entry order and int-or-float targets, when they are fingerprinted, then the fingerprints match, and a malformed week fingerprints without raising.
+- [x] Given a week with a target of 19.3 or two entries at the same minute, when it is validated, then `WeekRuleError` names the weekday and the rule.
+- [x] Given plan slots stored by octopus-app, when hive-app reads them, then each is a Plan Slot with opening day, start, end and target by name.
+- [x] Given the Comfort Schedule write, sent-week, Hive write and weekly-schedule tests, when they run after the switch, then they pass with only import and Plan Slot shape edits.
 - [ ] Given both apps are deployed, when the next Comfort Schedule write happens, then the next poll confirms it with a matching fingerprint, no unexpected resend is logged, and today's and tomorrow's `room_forecast_slot` rows match those before the deploy.
 
 ---
