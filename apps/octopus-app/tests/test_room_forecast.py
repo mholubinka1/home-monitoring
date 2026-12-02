@@ -6,7 +6,7 @@ from datetime import date, datetime, time, timedelta
 import pytest
 
 from common.weekly_schedule import WEEKDAYS, WeeklySchedule
-from octopus_app.common.config import ComfortWindow, ComfortWindows
+from octopus_app.common.config import WindowTimes
 from octopus_app.data.comfort import round_up_to_half
 from octopus_app.data.room_forecast import (
     NO_TARGET,
@@ -16,7 +16,6 @@ from octopus_app.data.room_forecast import (
     RoomModel,
     Start,
     comfort_plan,
-    comfort_window,
     hold_forecast,
     plan_slots,
     schedule_target_at_step,
@@ -27,8 +26,8 @@ from .room_forecast_fixtures import weekly_windows
 
 # Pinned, so that changing the household's default windows leaves these times alone.
 PINNED_WINDOWS = weekly_windows(
-    ComfortWindow(start=time(6, 30), end=time(0, 0)),
-    ComfortWindow(start=time(7, 44), end=time(0, 0)),
+    WindowTimes(start=time(6, 30), end=time(0, 0)),
+    WindowTimes(start=time(7, 44), end=time(0, 0)),
 )
 
 NUMBERS = ThermalNumbers(
@@ -42,7 +41,6 @@ HOURLY_MODEL = RoomModel(NUMBERS)
 # With nothing carried, the room changes only in the steps heat arrives in.
 UNCARRIED = ThermalNumbers(0.02, 1.3, 0.0, 0.4, 0.08)
 TUESDAY = date(2026, 11, 17)
-SATURDAY = date(2026, 11, 21)
 # At 18 C with 10 C outside and no sun, a 2-minute step with no heating changes
 # the room by 2/60 * (0.02 * (10 - 18) + 0.08).
 COLD_DRIFT = -0.08 * 2 / 60
@@ -97,46 +95,6 @@ def test_the_plan_target_rounds_up_to_the_next_half_degree(
     comfort: float, plan_target: float
 ) -> None:
     assert round_up_to_half(comfort) == plan_target
-
-
-def test_weekdays_start_at_0630_and_weekends_at_0744_both_ending_at_midnight() -> None:
-    windows = PINNED_WINDOWS
-
-    assert comfort_window(windows, TUESDAY) == (
-        datetime(2026, 11, 17, 6, 30),
-        datetime(2026, 11, 18, 0, 0),
-    )
-    assert comfort_window(windows, SATURDAY) == (
-        datetime(2026, 11, 21, 7, 44),
-        datetime(2026, 11, 22, 0, 0),
-    )
-    assert comfort_window(windows, date(2026, 11, 22))[0].time() == time(7, 44)
-    assert comfort_window(windows, date(2026, 11, 23))[0].time() == time(6, 30)
-
-
-def test_the_default_windows_end_by_the_next_days_kind() -> None:
-    windows = ComfortWindows()
-
-    # Tuesday, before a weekday: 07:30 to 23:00
-    assert comfort_window(windows, TUESDAY) == (
-        datetime(2026, 11, 17, 7, 30),
-        datetime(2026, 11, 17, 23, 0),
-    )
-    # Friday, before a weekend day: 07:30 to 00:30 on Saturday
-    assert comfort_window(windows, date(2026, 11, 20)) == (
-        datetime(2026, 11, 20, 7, 30),
-        datetime(2026, 11, 21, 0, 30),
-    )
-    # Saturday, before a weekend day: 08:30 to 00:30 on Sunday
-    assert comfort_window(windows, SATURDAY) == (
-        datetime(2026, 11, 21, 8, 30),
-        datetime(2026, 11, 22, 0, 30),
-    )
-    # Sunday, before a weekday: 08:30 to 23:00
-    assert comfort_window(windows, date(2026, 11, 22)) == (
-        datetime(2026, 11, 22, 8, 30),
-        datetime(2026, 11, 22, 23, 0),
-    )
 
 
 def test_with_no_target_the_room_drifts_and_nothing_is_demanded() -> None:
@@ -450,7 +408,7 @@ def test_an_overnight_window_is_still_held_when_the_forecast_starts_after_midnig
 ):
     # Given a window from 22:00 to 06:00 and a forecast that starts at 02:00 on
     # Tuesday, inside the window that began on Monday at 22:00
-    overnight = ComfortWindow(start=time(22, 0), end=time(6, 0))
+    overnight = WindowTimes(start=time(22, 0), end=time(6, 0))
 
     plan = comfort_plan(
         HOURLY_MODEL,
@@ -471,7 +429,7 @@ def test_an_overnight_window_is_still_held_when_the_forecast_starts_after_midnig
 
 def test_the_target_is_held_to_the_closing_minute_and_nothing_after() -> None:
     # Given a window ending at 23:30 and a cold night, with the room at the target
-    ending_early = ComfortWindow(start=time(6, 30), end=time(23, 30))
+    ending_early = WindowTimes(start=time(6, 30), end=time(23, 30))
 
     plan = comfort_plan(
         HOURLY_MODEL,

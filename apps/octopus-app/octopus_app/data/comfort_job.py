@@ -9,7 +9,7 @@ from logging import Logger, getLogger
 from common import local_day
 from octopus_app.common.config import ComfortWindows
 from octopus_app.common.logging import APP_LOGGER_NAME, config
-from octopus_app.data import comfort, room_forecast
+from octopus_app.data import comfort, comfort_window
 from octopus_app.data.model import ComfortDayRecord
 from octopus_app.data.mysql.client import MariaDBClient
 
@@ -102,7 +102,7 @@ class ComfortDayJob:
     def _settled_from(self, day: date) -> datetime:
         """When a day is over for good: its next midnight, or its window's close
         if that is later (naive UTC)."""
-        _, closes = room_forecast.comfort_window(self._windows, day)
+        closes = comfort_window.of(self._windows, day).closes
         return max(
             local_day.naive_utc_start_of_local_day(day + timedelta(days=1)),
             local_day.naive_utc_of(closes),
@@ -113,7 +113,7 @@ class ComfortDayJob:
         raised_at: what a reading in its tail is compared with."""
         if previous is None or previous.comfort_temp is None:
             return None
-        _, closes = room_forecast.comfort_window(self._windows, previous.date)
+        closes = comfort_window.of(self._windows, previous.date).closes
         return comfort.Tail(
             local_day.naive_utc_of(closes), previous.comfort_temp, previous.raised_at
         )
@@ -127,12 +127,12 @@ class ComfortDayJob:
     ) -> ComfortDayRecord | None:
         day_start = local_day.naive_utc_start_of_local_day(day)
         day_end = local_day.naive_utc_start_of_local_day(day + timedelta(days=1))
-        opens, closes = room_forecast.comfort_window(self._windows, day)
+        window_span = comfort_window.of(self._windows, day).stored_span
         # From one boost gap earlier, so a boost running across midnight is not
         # taken for a new one, to the window's close if that is after midnight, so
         # the evening's evidence is whole; only the calendar day's own polls count
         # for minutes below and boost starts.
-        evidence_end = max(day_end, local_day.naive_utc_of(closes))
+        evidence_end = max(day_end, window_span[1])
         thermostat_polls = self._mariadb.read_comfort_polls(
             day_start - comfort.BOOST_GAP, evidence_end
         )
@@ -156,7 +156,7 @@ class ComfortDayJob:
         outcome = comfort.settle_day(
             previous,
             thermostat_polls,
-            (local_day.naive_utc_of(opens), local_day.naive_utc_of(closes)),
+            window_span,
             no_one_home_today,
         )
         return ComfortDayRecord(

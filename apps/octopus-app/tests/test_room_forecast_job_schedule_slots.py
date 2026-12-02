@@ -7,7 +7,7 @@ all week, except Tuesday's slot at 19 C from 05:40 to 06:25."""
 from datetime import UTC, datetime, time, timedelta
 from itertools import pairwise
 
-from octopus_app.common.config import ComfortWindow, ComfortWindows
+from octopus_app.common.config import ComfortWindows, WindowTimes
 from octopus_app.data.model import RoomForecastSlotRecord
 from octopus_app.data.mysql.client import MariaDBClient
 from octopus_app.data.room_forecast_job import RoomForecastJob
@@ -337,8 +337,8 @@ def test_each_plan_slot_is_stored_under_the_day_its_window_opens(
     # 22:00, so both close on Saturday
     now = datetime(2026, 11, 20, 14, 10, tzinfo=UTC)
     windows = weekly_windows(
-        ComfortWindow(start=time(6, 0), end=time(3, 0)),
-        ComfortWindow(start=time(1, 0), end=time(22, 0)),
+        WindowTimes(start=time(6, 0), end=time(3, 0)),
+        WindowTimes(start=time(1, 0), end=time(22, 0)),
     )
     seed_reading(client, now - timedelta(minutes=5), room=14.0)
     seed_schedule(client, weekly_schedule())
@@ -365,8 +365,8 @@ def test_two_windows_closing_at_the_same_instant_each_get_a_plan_slot(
     # 06:00, so both close Saturday 06:00
     now = datetime(2026, 11, 20, 20, 10, tzinfo=UTC)
     windows = weekly_windows(
-        ComfortWindow(start=time(22, 0), end=time(6, 0)),
-        ComfortWindow(start=time(0, 0), end=time(6, 0)),
+        WindowTimes(start=time(22, 0), end=time(6, 0)),
+        WindowTimes(start=time(0, 0), end=time(6, 0)),
     )
     seed_reading(client, now - timedelta(minutes=5), room=14.0)
     seed_schedule(client, weekly_schedule())
@@ -391,8 +391,8 @@ def test_a_plan_slot_is_kept_after_its_window_has_closed_until_the_day_ends(
     # Given today's stored plan slot ends 22:00 and the window is 06:30 to 22:00
     now = datetime(2026, 11, 17, 22, 30, tzinfo=UTC)
     windows = weekly_windows(
-        ComfortWindow(start=time(6, 30), end=time(22, 0)),
-        ComfortWindow(start=time(6, 30), end=time(22, 0)),
+        WindowTimes(start=time(6, 30), end=time(22, 0)),
+        WindowTimes(start=time(6, 30), end=time(22, 0)),
     )
     seed_reading(client, now - timedelta(minutes=5), room=14.0)
     seed_schedule(client, weekly_schedule())
