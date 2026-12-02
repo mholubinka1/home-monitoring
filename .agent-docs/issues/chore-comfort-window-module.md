@@ -51,8 +51,8 @@ The job no longer imports the Room Forecast. The Comfort module's functions stil
 
 ### Acceptance criteria
 
-- [ ] Given the Comfort Day job tests, when they run after the switch, then they pass unedited.
-- [ ] Given the Comfort Day job module, when its imports are read, then it no longer imports the Room Forecast.
-- [ ] Given the old and new code and generated windows (overnight, same-day, 00:00, equal ends) on every day of 2026, when the diff script runs, then the window spans, settle times, tails, evidence ends and held-span windows match with zero mismatches.
+- [x] Given the Comfort Day job tests, when they run after the switch, then they pass unedited.
+- [x] Given the Comfort Day job module, when its imports are read, then it no longer imports the Room Forecast.
+- [x] Given the old and new code and generated windows (overnight, same-day, 00:00, equal ends) on every day of 2026, when the diff script runs, then the window spans, settle times, tails, evidence ends and held-span windows match with zero mismatches.
 
 ---

@@ -88,34 +88,29 @@ class ComfortDayJob:
             # A window that closes after midnight leaves the day before unsettled.
             before = day - timedelta(days=1)
             before_at = self._mariadb.read_comfort_day_computed_at(before)
-            if before_at is not None and before_at < self._settled_from(before):
+            if before_at is not None and before_at < self._window(before).settled_from:
                 return before
             # Written after it ended, so it is settled: never write it again.
             return (
                 day + timedelta(days=1)
-                if computed_at >= self._settled_from(day)
+                if computed_at >= self._window(day).settled_from
                 else day
             )
         first_poll = self._mariadb.read_first_heating_poll()
         return None if first_poll is None else local_day.to_local_date(first_poll)
 
-    def _settled_from(self, day: date) -> datetime:
-        """When a day is over for good: its next midnight, or its window's close
-        if that is later (naive UTC)."""
-        closes = comfort_window.of(self._windows, day).closes
-        return max(
-            local_day.naive_utc_start_of_local_day(day + timedelta(days=1)),
-            local_day.naive_utc_of(closes),
-        )
+    def _window(self, day: date) -> comfort_window.ComfortWindow:
+        return comfort_window.of(self._windows, day)
 
     def _tail_of(self, previous: ComfortDayRecord | None) -> comfort.Tail | None:
         """The day before's window close (naive UTC), comfort temperature and
         raised_at: what a reading in its tail is compared with."""
         if previous is None or previous.comfort_temp is None:
             return None
-        closes = comfort_window.of(self._windows, previous.date).closes
         return comfort.Tail(
-            local_day.naive_utc_of(closes), previous.comfort_temp, previous.raised_at
+            self._window(previous.date).stored_span[1],
+            previous.comfort_temp,
+            previous.raised_at,
         )
 
     def _comfort_day(
@@ -127,12 +122,12 @@ class ComfortDayJob:
     ) -> ComfortDayRecord | None:
         day_start = local_day.naive_utc_start_of_local_day(day)
         day_end = local_day.naive_utc_start_of_local_day(day + timedelta(days=1))
-        window_span = comfort_window.of(self._windows, day).stored_span
+        window = self._window(day)
         # From one boost gap earlier, so a boost running across midnight is not
         # taken for a new one, to the window's close if that is after midnight, so
         # the evening's evidence is whole; only the calendar day's own polls count
         # for minutes below and boost starts.
-        evidence_end = max(day_end, window_span[1])
+        evidence_end = window.settled_from
         thermostat_polls = self._mariadb.read_comfort_polls(
             day_start - comfort.BOOST_GAP, evidence_end
         )
@@ -156,7 +151,7 @@ class ComfortDayJob:
         outcome = comfort.settle_day(
             previous,
             thermostat_polls,
-            window_span,
+            window.stored_span,
             no_one_home_today,
         )
         return ComfortDayRecord(
