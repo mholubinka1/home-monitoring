@@ -49,12 +49,12 @@ octopus-app's room forecast maths and Room Forecast job use it. `DAY_NAMES`, `pa
 
 ### Acceptance criteria
 
-- [ ] Given a payload missing a weekday, or with a non-integer start or a non-numeric target, when a WeeklySchedule is built from it, then it reports itself unreadable and nothing raises.
-- [ ] Given Tuesday's first slot at 05:40 and Monday's last target 7 °C, when the target in force at 05:00 on Tuesday is asked, then it is 7 °C.
-- [ ] Given a slot at 05:40–06:25 at 19 °C, when that day's slots are asked, then they come back as stored instants with 19 °C between them and the surrounding targets either side.
-- [ ] Given the spring change day with a slot starting at 01:30 local, when that day's slots are asked, then that slot is dropped and the slot before it ends where the next begins.
-- [ ] Given the autumn change day, when its slots are asked, then the last slot ends at the next local midnight, 25 hours after the day's start.
-- [ ] Given the Room Forecast job tests, when they run after the switch, then they pass unedited.
+- [x] Given a payload missing a weekday, or with a non-integer start or a non-numeric target, when a WeeklySchedule is built from it, then it reports itself unreadable and nothing raises.
+- [x] Given Tuesday's first slot at 05:40 and Monday's last target 7 °C, when the target in force at 05:00 on Tuesday is asked, then it is 7 °C.
+- [x] Given a slot at 05:40–06:25 at 19 °C, when that day's slots are asked, then they come back as stored instants with 19 °C between them and the surrounding targets either side.
+- [x] Given the spring change day with a slot starting at 01:30 local, when that day's slots are asked, then that slot is dropped and the slot before it ends where the next begins.
+- [x] Given the autumn change day, when its slots are asked, then the last slot ends at the next local midnight, 25 hours after the day's start.
+- [x] Given the Room Forecast job tests, when they run after the switch, then they pass unedited.
 
 ---
 

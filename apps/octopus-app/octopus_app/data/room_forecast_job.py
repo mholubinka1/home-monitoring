@@ -9,6 +9,7 @@ from datetime import UTC, date, datetime, timedelta
 from logging import Logger, getLogger
 
 from common import local_day
+from common.weekly_schedule import WeeklySchedule
 from octopus_app.common.config import ComfortWindows
 from octopus_app.common.logging import APP_LOGGER_NAME, config
 from octopus_app.data import comfort, heating_intervals, room_forecast
@@ -149,10 +150,8 @@ class RoomForecastJob:
         return True
 
     def _calculate_current_day_ahead(self, inputs: _Inputs) -> None:
-        schedule = room_forecast.parse_schedule(
-            self._mariadb.read_latest_heating_schedule()
-        )
-        if schedule is None:
+        schedule = WeeklySchedule(self._mariadb.read_latest_heating_schedule())
+        if not schedule.readable:
             logger.warning(
                 "Room forecast: the weekly schedule is missing or unreadable, "
                 "no current day-ahead forecast calculated at midnight."
@@ -250,10 +249,8 @@ class RoomForecastJob:
         return inputs, status
 
     def _store_current(self, inputs: _Inputs, held: float | None) -> None:
-        schedule = room_forecast.parse_schedule(
-            self._mariadb.read_latest_heating_schedule()
-        )
-        if schedule is None:
+        schedule = WeeklySchedule(self._mariadb.read_latest_heating_schedule())
+        if not schedule.readable:
             # Not read as "no heating": a wrong line is worse than none.
             logger.warning(
                 "Room forecast: the weekly schedule is missing or unreadable, "
@@ -278,34 +275,23 @@ class RoomForecastJob:
             self._store(CURRENT, inputs, held_forecast, programmed)
 
     def _store_slots(
-        self, schedule: room_forecast.Schedule, today: date, now: datetime
+        self, schedule: WeeklySchedule, today: date, now: datetime
     ) -> None:
         """Today's and tomorrow's current slots, whatever the thermostat's mode."""
         naive_now = now.replace(tzinfo=None)
         rows: list[RoomForecastSlotRecord] = []
         for day in (today, today + ONE_DAY):
-            # A slot inside a clock change's skipped hour can have no length: dropped.
-            instants = [
-                (slot, *local_day.naive_utc_span_of(slot.start, slot.end))
-                for slot in room_forecast.schedule_slots(schedule, day)
-            ]
-            kept = [item for item in instants if item[2] > item[1]]
-            # and the slot before it ends where the next begins, not after it.
             rows.extend(
                 RoomForecastSlotRecord(
                     day,
                     CURRENT,
                     position,
-                    starts,
-                    (
-                        min(ends, kept[position + 1][1])
-                        if position + 1 < len(kept)
-                        else ends
-                    ),
+                    slot.starts_at,
+                    slot.ends_at,
                     slot.target,
                     naive_now,
                 )
-                for position, (slot, starts, ends) in enumerate(kept)
+                for position, slot in enumerate(schedule.day_slots(day))
             )
         self._mariadb.replace_room_forecast_slots(CURRENT, rows)
 
@@ -501,7 +487,7 @@ class RoomForecastJob:
 
 
 def _programmed(
-    inputs: _Inputs, schedule: room_forecast.Schedule
+    inputs: _Inputs, schedule: WeeklySchedule
 ) -> list[room_forecast.PlannedStep]:
     """The room following the Hive schedule as programmed, never a hold."""
     return room_forecast.hold_forecast(
