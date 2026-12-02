@@ -138,6 +138,11 @@ class RoomForecastJob:
         schedule = room_forecast.parse_schedule(
             self._mariadb.read_latest_heating_schedule()
         )
+        if CURRENT in missing and schedule is None:
+            logger.warning(
+                "Room forecast: the weekly schedule is missing or unreadable, "
+                "no current day-ahead forecast calculated at midnight."
+            )
         if CURRENT in missing and schedule is not None:
             self._store_day_ahead(
                 CURRENT,
@@ -145,6 +150,11 @@ class RoomForecastJob:
                 self._interval_rows(CURRENT, inputs, _programmed(inputs, schedule)),
             )
         target = self._plan_target(today) if PLAN in missing else None
+        if PLAN in missing and target is None:
+            logger.info(
+                "Room forecast: no comfort temperature, no plan day-ahead "
+                "forecast calculated at midnight."
+            )
         if target is not None:
             planned = room_forecast.comfort_plan(
                 inputs.model, inputs.start, inputs.weather, target, self._windows
