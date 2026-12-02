@@ -58,8 +58,8 @@ The "Daily Cost: Schedules vs Actual" panel's window runs to London midnight tom
 
 ### Acceptance criteria
 
-- [ ] Given the panel SQL, when it is read, then the window runs to London midnight tomorrow, and `time` is the day's London midnight.
-- [ ] Given today, when the panel queries, then today's estimates are included, and today's Actual is left out by the complete-day rule.
-- [ ] Given the description and queries doc, when they are read, then they state the midnight rule, the fallback, today's points and the cut-off for old days.
+- [x] Given the panel SQL, when it is read, then the window runs to London midnight tomorrow, and `time` is the day's London midnight.
+- [x] Given today, when the panel queries, then today's estimates are included, and today's Actual is left out by the complete-day rule.
+- [x] Given the description and queries doc, when they are read, then they state the midnight rule, the fallback, today's points and the cut-off for old days.
 
 ---
