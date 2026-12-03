@@ -48,10 +48,10 @@ The heating-polls and comfort-polls reads, `poll_is_on` and the tuple aliases ar
 
 ### Acceptance criteria
 
-- [ ] Given polls before, inside and at the end of a window, when the window is read, then only [start, end) come back, oldest first, with all 7 fields.
-- [ ] Given hive-app's table missing, when the window is read, then the result is empty.
-- [ ] Given the thermal, Heating Interval, Comfort Day and Room Forecast job suites, when they run after the switch, then they pass with only mechanical tuple-to-poll edits in three files.
-- [ ] Given 60 days of generated polls in a SQLite throwaway, when the thermal job's read plus build_steps runs on main and on the branch, then the branch's tracemalloc peak is recorded and is no more than about 10 MB above main's.
+- [x] Given polls before, inside and at the end of a window, when the window is read, then only [start, end) come back, oldest first, with all 7 fields.
+- [x] Given hive-app's table missing, when the window is read, then the result is empty.
+- [x] Given the thermal, Heating Interval, Comfort Day and Room Forecast job suites, when they run after the switch, then they pass with only mechanical tuple-to-poll edits in three files.
+- [x] Given 60 days of generated polls in a SQLite throwaway, when the thermal job's read plus build_steps runs on main and on the branch, then the branch's tracemalloc peak is recorded and is no more than about 10 MB above main's. (Measured: main 16.4 MB, branch 20.4 MB, +4.0 MB; same 43,245 polls, 8,640 steps, 396 starts.)
 
 ---
 

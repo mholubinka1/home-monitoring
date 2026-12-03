@@ -427,13 +427,13 @@ def test_with_every_half_hour_already_split_the_fill_reads_no_polls(
     _job(mariadb_client).refresh(NOW)
     # and a record of every span of polls the job reads from now on
     spans: list[tuple[datetime, datetime]] = []
-    read_polls = mariadb_client.read_heating_polls
+    read_polls = mariadb_client.read_thermostat_polls
 
     def recording_read(start: datetime, end: datetime) -> list:
         spans.append((start, end))
         return read_polls(start, end)
 
-    monkeypatch.setattr(mariadb_client, "read_heating_polls", recording_read)
+    monkeypatch.setattr(mariadb_client, "read_thermostat_polls", recording_read)
 
     # When the job runs again
     _job(mariadb_client).refresh(NOW)

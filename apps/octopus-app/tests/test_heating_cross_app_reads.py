@@ -3,8 +3,10 @@ from datetime import date, datetime
 
 from octopus_app.data.mysql.client import (
     MariaDBClient,
+    heating_status_table,
     weather_forecast_table,
 )
+from octopus_app.data.thermostat_poll import ThermostatPoll
 
 
 def _seed_forecast(
@@ -59,3 +61,62 @@ def test_forecast_mean_temperatures_are_empty_when_hive_app_has_never_run(
     )
 
     assert means == {}
+
+
+def _seed_polls(client: MariaDBClient, *polls: ThermostatPoll) -> None:
+    with client.session_write_scope() as session:
+        session.execute(
+            heating_status_table.insert(),
+            [
+                {
+                    "polled_at": poll.polled_at,
+                    "current_temp": poll.current_temp,
+                    "target_temp": poll.target_temp,
+                    "mode": poll.mode,
+                    "state": poll.state,
+                    "boost_active": poll.boost_active,
+                    "online": poll.online,
+                    "schedule": {"now": "ignored"},
+                }
+                for poll in polls
+            ],
+        )
+
+
+def _poll(minute: int, **fields: object) -> ThermostatPoll:
+    values: dict[str, object] = {
+        "polled_at": datetime(2026, 11, 20, 18, minute),
+        "current_temp": 18.0,
+        "target_temp": 19.0,
+        "mode": "SCHEDULE",
+        "state": "OFF",
+        "boost_active": False,
+        "online": True,
+    } | fields
+    return ThermostatPoll(**values)  # type: ignore[arg-type]
+
+
+def test_a_window_of_thermostat_polls_is_read_from_its_start_up_to_its_end(
+    mariadb_client: MariaDBClient,
+) -> None:
+    before = _poll(0)
+    at_start = _poll(2, current_temp=18.5, state="ON")
+    inside = _poll(4, target_temp=None, mode="MANUAL", boost_active=True, online=False)
+    at_end = _poll(6)
+    _seed_polls(mariadb_client, inside, at_end, before, at_start)
+
+    polls = mariadb_client.read_thermostat_polls(
+        datetime(2026, 11, 20, 18, 2), datetime(2026, 11, 20, 18, 6)
+    )
+
+    assert polls == [at_start, inside]
+
+
+def test_a_window_of_thermostat_polls_is_empty_when_hive_app_has_never_run(
+    mariadb_client_without_weather_tables: MariaDBClient,
+) -> None:
+    polls = mariadb_client_without_weather_tables.read_thermostat_polls(
+        datetime(2026, 11, 20, 18, 0), datetime(2026, 11, 20, 19, 0)
+    )
+
+    assert polls == []

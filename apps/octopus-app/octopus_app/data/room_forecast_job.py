@@ -475,11 +475,9 @@ class RoomForecastJob:
         count = (model.delay_minutes + model.step_minutes) // STEP_MINUTES
         begin = first_step - count * STEP
         on_steps = {
-            (polled_at - begin) // STEP
-            for polled_at, state, boost in self._mariadb.read_heating_polls(
-                begin, first_step
-            )
-            if heating_intervals.poll_is_on(state, boost)
+            (poll.polled_at - begin) // STEP
+            for poll in self._mariadb.read_thermostat_polls(begin, first_step)
+            if poll.heating_on
         }
         return [
             float(STEP_MINUTES) if index in on_steps else 0.0 for index in range(count)

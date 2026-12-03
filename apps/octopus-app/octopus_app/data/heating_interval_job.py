@@ -70,7 +70,7 @@ class HeatingIntervalJob:
         ]
         if not missing:
             return
-        polls = self._mariadb.read_heating_polls(
+        polls = self._mariadb.read_thermostat_polls(
             missing[0] - heating_intervals.RUN_LOOKBACK,
             missing[-1] + heating_intervals.INTERVAL,
         )
@@ -107,7 +107,7 @@ class HeatingIntervalJob:
         on_intervals = {
             interval: polls_on
             for interval, polls_on in heating_intervals.heating_on_minutes(
-                self._mariadb.read_heating_polls(
+                self._mariadb.read_thermostat_polls(
                     start - heating_intervals.RUN_LOOKBACK, end
                 )
             ).items()

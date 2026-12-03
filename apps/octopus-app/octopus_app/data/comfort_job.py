@@ -125,7 +125,7 @@ class ComfortDayJob:
         # the evening's evidence is whole; only the calendar day's own polls count
         # for minutes below and boost starts.
         evidence_end = window.settled_from
-        thermostat_polls = self._mariadb.read_comfort_polls(
+        thermostat_polls = self._mariadb.read_thermostat_polls(
             day_start - comfort.BOOST_GAP, evidence_end
         )
         days_polls = [

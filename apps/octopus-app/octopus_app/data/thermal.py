@@ -20,8 +20,9 @@ from datetime import datetime, timedelta
 from enum import StrEnum
 from itertools import accumulate
 
-from octopus_app.data.heating_intervals import POLL_MINUTES, poll_is_on
+from octopus_app.data.heating_intervals import POLL_MINUTES
 from octopus_app.data.model import HourlyWeather
+from octopus_app.data.thermostat_poll import ThermostatPoll
 
 ONE_HOUR = timedelta(hours=1)
 MINUTES_PER_HOUR = 60
@@ -83,10 +84,6 @@ class ThermalFit:
     reason: Unusable | None
 
 
-# One thermostat poll: when, the room temperature, the state and boost.
-Poll = tuple[datetime, float | None, str | None, bool | None]
-
-
 @dataclass(frozen=True)
 class Step:
     """One 10-minute step's inputs and outcome. The heating minutes are one per
@@ -123,13 +120,11 @@ def _is_finite(value: float | None) -> bool:
 class _Polls:
     """The thermostat polls, searchable by time."""
 
-    def __init__(self, polls: Iterable[Poll]) -> None:
-        self._polls = sorted(polls, key=lambda poll: poll[0])
-        self._times = [poll[0] for poll in self._polls]
+    def __init__(self, polls: Iterable[ThermostatPoll]) -> None:
+        self._polls = sorted(polls, key=lambda poll: poll.polled_at)
+        self._times = [poll.polled_at for poll in self._polls]
         self._on_before = list(
-            accumulate(
-                (poll_is_on(poll[2], poll[3]) for poll in self._polls), initial=0
-            )
+            accumulate((poll.heating_on for poll in self._polls), initial=0)
         )
 
     def on_in(self, start: datetime, end: datetime) -> tuple[int, int]:
@@ -144,18 +139,19 @@ class _Polls:
         index = bisect_left(self._times, mark)
         if index == len(self._times) or self._times[index] - mark >= READING_TOLERANCE:
             return None
-        temp = self._polls[index][1]
+        temp = self._polls[index].current_temp
         return temp if _is_finite(temp) else None
 
 
-def heating_start_times(poll_rows: Iterable[Poll]) -> list[datetime]:
+def heating_start_times(poll_rows: Iterable[ThermostatPoll]) -> list[datetime]:
     """When the heating came on after at least 30 minutes with none (a Heating
     Start), oldest first."""
     starts: list[datetime] = []
     last_on: datetime | None = None
-    for at, _, state, boost in sorted(poll_rows, key=lambda poll: poll[0]):
-        if not poll_is_on(state, boost):
+    for poll in sorted(poll_rows, key=lambda poll: poll.polled_at):
+        if not poll.heating_on:
             continue
+        at = poll.polled_at
         if last_on is None or at - last_on >= QUIET_BEFORE_START:
             starts.append(at)
         last_on = at
@@ -207,7 +203,7 @@ def _heating_minutes(
 
 
 def build_steps(
-    poll_rows: Iterable[Poll],
+    poll_rows: Iterable[ThermostatPoll],
     weather: dict[datetime, HourlyWeather],
     start: datetime,
     end: datetime,

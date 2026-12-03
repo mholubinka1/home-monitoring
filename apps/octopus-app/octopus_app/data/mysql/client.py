@@ -818,42 +818,11 @@ class MariaDBClient(MariaDBClientBase):  # pylint: disable=too-many-public-metho
                 raise
             return []
 
-    def read_heating_polls(
-        self, start: datetime, end: datetime
-    ) -> list[tuple[datetime, str | None, bool | None]]:
-        """Thermostat polls in [start, end) (naive UTC), oldest first."""
-        hs = heating_status_table
-        rows = self._read_heating_status(
-            hs.c.polled_at,
-            hs.c.state,
-            hs.c.boost_active,
-            where=(hs.c.polled_at >= start, hs.c.polled_at < end),
-        )
-        return [(row.polled_at, row.state, row.boost_active) for row in rows]
-
     def read_thermostat_polls(
         self, start: datetime, end: datetime
-    ) -> list[tuple[datetime, float | None, str | None, bool | None]]:
-        """The (time, room temperature, state, boost) of the thermostat polls in
-        [start, end) (naive UTC), oldest first."""
-        hs = heating_status_table
-        rows = self._read_heating_status(
-            hs.c.polled_at,
-            hs.c.current_temp,
-            hs.c.state,
-            hs.c.boost_active,
-            where=(hs.c.polled_at >= start, hs.c.polled_at < end),
-        )
-        return [
-            (row.polled_at, row.current_temp, row.state, row.boost_active)
-            for row in rows
-        ]
-
-    def read_comfort_polls(
-        self, start: datetime, end: datetime
     ) -> list[ThermostatPoll]:
-        """The thermostat polls in [start, end) (naive UTC), oldest first, with
-        the target, state and boost the comfort job judges them by."""
+        """The thermostat polls in [start, end) (naive UTC), oldest first. A
+        missing hive-app table reads as no polls."""
         hs = heating_status_table
         rows = self._read_heating_status(
             hs.c.polled_at,
