@@ -183,6 +183,9 @@ which supersedes ADR-0007 for octopus-app.
      and waits for it, then, if the data gate says so (rule unchanged:
      `run_backfill_at_startup`'s 183 counted days), submits `yearly_comparison_backfill`.
   5. Calls `run_forever(time.sleep)`.
+- **`refresh_interval_hours` must be at least 1** (code review): `every_hours(0)` would
+  divide by zero at every Tick while the app looked healthy, so a zero now stops startup
+  like any other config error. The key and its meaning are unchanged.
 - **`MariaDBClientBase.has_successful_job_run` and `latest_job_run_is_successful`** lose
   their last production caller and are deleted with their tests (code review).
 - **Deleted from `main`:**

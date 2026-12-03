@@ -33,7 +33,8 @@ class OctopusAPISettings(BaseModel):
 class RefreshSettings(BaseModel):
     model_config = ConfigDict(populate_by_name=True)
 
-    refresh_interval: int = Field(alias="refresh_interval_hours")
+    # At least 1: the Tick's every_hours(n) divides by it.
+    refresh_interval: int = Field(alias="refresh_interval_hours", ge=1)
     retention: int = Field(alias="retention_days")
 
 
