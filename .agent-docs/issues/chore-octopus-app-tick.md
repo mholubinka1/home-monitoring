@@ -59,13 +59,13 @@ This slice adds the rest of the Tick:
 
 ### Acceptance criteria
 
-- [ ] Given B needs A and A fails at 19:05, when tick(19:05), then B records skipped and stays due.
-- [ ] Given B needs A and A succeeds at 19:15 after failing at 19:05, when tick(19:15), then B runs in the same pass after A.
-- [ ] Given B needs A, A succeeded at 19:05 and B failed, when tick(19:15), then only B runs.
-- [ ] Given the Worker still running a step, when tick, then nothing is handed over and a WARNING names the running step.
-- [ ] Given submit(step) at startup, when the next tick fires while it runs, then that tick is skipped, and the submitted step's outcome is recorded.
-- [ ] Given 19:07:12, 19:55:00, 23:58 and instants on both 2026 clock-change nights, when next_tick_after runs, then it returns 19:15:00, 20:05:00, 00:05 the next day and the next :x5 minute respectively.
-- [ ] Given a Worker pass hits an unexpected error outside a step, when the next tick fires, then the Worker runs that pass.
+- [x] Given B needs A and A fails at 19:05, when tick(19:05), then B records skipped and stays due.
+- [x] Given B needs A and A succeeds at 19:15 after failing at 19:05, when tick(19:15), then B runs in the same pass after A.
+- [x] Given B needs A, A succeeded at 19:05 and B failed, when tick(19:15), then only B runs.
+- [x] Given the Worker still running a step, when tick, then nothing is handed over and a WARNING names the running step.
+- [x] Given submit(step) at startup, when the next tick fires while it runs, then that tick is skipped, and the submitted step's outcome is recorded.
+- [x] Given 19:07:12, 19:55:00, 23:58 and instants on both 2026 clock-change nights, when next_tick_after runs, then it returns 19:15:00, 20:05:00, 00:05 the next day and the next :x5 minute respectively.
+- [x] Given a Worker pass hits an unexpected error outside a step, when the next tick fires, then the Worker runs that pass.
 
 ---
 

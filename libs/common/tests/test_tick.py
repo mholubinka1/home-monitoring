@@ -1,6 +1,10 @@
+import logging
+import threading
 from collections.abc import Callable
-from datetime import UTC, datetime, time
+from datetime import UTC, datetime, time, timedelta
 from zoneinfo import ZoneInfo
+
+import pytest
 
 from common.mariadb.client import MariaDBClientBase
 from common.mariadb.model import job_run
@@ -12,6 +16,7 @@ from common.tick import (
     every_hours,
     every_tick,
     hourly,
+    next_tick_after,
 )
 
 
@@ -269,3 +274,320 @@ def test_hourly_steps_run_once_either_side_of_the_spring_clock_changes_skipped_h
     _tick_at(tick, clock, _london(2026, 3, 29, 2, 15))
 
     assert calls == ["room_forecast_refresh", "consumption_refresh"] * 2
+
+
+def _failing_step(name: str, calls: list[str]) -> Step:
+    def fail() -> None:
+        calls.append(name)
+        raise RuntimeError("Octopus API unavailable")
+
+    return Step(name=name, due=hourly(), run=fail)
+
+
+def test_a_failing_step_is_recorded_with_its_error_and_logged_with_its_name(
+    mariadb_client: MariaDBClientBase, caplog: pytest.LogCaptureFixture
+) -> None:
+    calls: list[str] = []
+    clock = _Clock()
+    tick = Tick([_failing_step("pricing_refresh", calls)], mariadb_client, clock)
+
+    with caplog.at_level(logging.ERROR):
+        _tick_at(tick, clock, _utc(2026, 12, 3, 19, 5))
+
+    with mariadb_client.session_read_scope() as session:
+        errors = [row.error_message for row in session.query(job_run).all()]
+    assert errors == ["Octopus API unavailable"]
+    assert any(
+        record.levelno == logging.ERROR
+        and "pricing_refresh" in record.getMessage()
+        and record.exc_info is not None
+        for record in caplog.records
+    )
+
+
+def test_a_step_whose_need_failed_records_skipped_and_stays_due(
+    mariadb_client: MariaDBClientBase,
+) -> None:
+    calls: list[str] = []
+    clock = _Clock()
+    tick = Tick(
+        [
+            _failing_step("heating_hour_refresh", calls),
+            Step(
+                name="room_forecast_refresh",
+                due=hourly(),
+                run=lambda: calls.append("room_forecast_refresh"),
+                needs=("heating_hour_refresh",),
+            ),
+        ],
+        mariadb_client,
+        clock,
+    )
+
+    _tick_at(tick, clock, _utc(2026, 12, 3, 19, 5))
+
+    assert calls == ["heating_hour_refresh"]
+    assert _runs(mariadb_client, "room_forecast_refresh") == [
+        ("skipped", datetime(2026, 12, 3, 19, 5))
+    ]
+
+
+def _dependent_steps(calls: list[str]) -> list[Step]:
+    return [
+        _logging_step("heating_hour_refresh", calls, hourly()),
+        Step(
+            name="room_forecast_refresh",
+            due=hourly(),
+            run=lambda: calls.append("room_forecast_refresh"),
+            needs=("heating_hour_refresh",),
+        ),
+    ]
+
+
+def test_a_skipped_step_runs_in_the_same_pass_once_its_need_succeeds(
+    mariadb_client: MariaDBClientBase,
+) -> None:
+    calls: list[str] = []
+    clock = _Clock()
+    _seed_run(
+        mariadb_client, "heating_hour_refresh", "failure", _utc(2026, 12, 3, 19, 5)
+    )
+    _seed_run(
+        mariadb_client, "room_forecast_refresh", "skipped", _utc(2026, 12, 3, 19, 5)
+    )
+    tick = Tick(_dependent_steps(calls), mariadb_client, clock)
+
+    _tick_at(tick, clock, _utc(2026, 12, 3, 19, 15))
+
+    assert calls == ["heating_hour_refresh", "room_forecast_refresh"]
+    assert _runs(mariadb_client, "room_forecast_refresh")[-1] == (
+        "success",
+        datetime(2026, 12, 3, 19, 15),
+    )
+
+
+def test_only_the_failed_dependent_runs_when_its_need_already_succeeded_this_hour(
+    mariadb_client: MariaDBClientBase,
+) -> None:
+    calls: list[str] = []
+    clock = _Clock()
+    _seed_run(
+        mariadb_client, "heating_hour_refresh", "success", _utc(2026, 12, 3, 19, 5)
+    )
+    _seed_run(
+        mariadb_client, "room_forecast_refresh", "failure", _utc(2026, 12, 3, 19, 5)
+    )
+    tick = Tick(_dependent_steps(calls), mariadb_client, clock)
+
+    _tick_at(tick, clock, _utc(2026, 12, 3, 19, 15))
+
+    assert calls == ["room_forecast_refresh"]
+
+
+class _BlockingStep:
+    """A step's run that holds the Worker until the test releases it."""
+
+    def __init__(self) -> None:
+        self.started = threading.Event()
+        self.release = threading.Event()
+
+    def __call__(self) -> None:
+        self.started.set()
+        self.release.wait(timeout=10)
+
+
+def test_a_tick_that_finds_the_worker_busy_hands_nothing_over_and_warns(
+    mariadb_client: MariaDBClientBase, caplog: pytest.LogCaptureFixture
+) -> None:
+    calls: list[str] = []
+    clock = _Clock()
+    pricing = _BlockingStep()
+    tick = Tick(
+        [
+            Step(name="pricing_refresh", due=hourly(), run=pricing),
+            _logging_step("agile_forecast_refresh", calls, every_tick()),
+        ],
+        mariadb_client,
+        clock,
+    )
+    clock.now = _utc(2026, 12, 3, 19, 5)
+    worker = tick.tick(clock.now)
+    assert pricing.started.wait(timeout=10)
+
+    with caplog.at_level(logging.WARNING):
+        busy = tick.tick(_utc(2026, 12, 3, 19, 15))
+    pricing.release.set()
+    assert worker is not None
+    worker.join(timeout=10)
+
+    assert busy is None
+    assert calls == ["agile_forecast_refresh"]
+    assert any(
+        record.levelno == logging.WARNING and "pricing_refresh" in record.getMessage()
+        for record in caplog.records
+    )
+
+
+def test_a_step_submitted_at_startup_holds_off_the_next_tick_and_is_recorded(
+    mariadb_client: MariaDBClientBase,
+) -> None:
+    calls: list[str] = []
+    clock = _Clock()
+    backfill = _BlockingStep()
+    tick = Tick(
+        [_logging_step("pricing_refresh", calls, hourly())], mariadb_client, clock
+    )
+    clock.now = _utc(2026, 12, 3, 19, 2)
+
+    worker = tick.submit(
+        Step(name="yearly_comparison_backfill", due=every_tick(), run=backfill)
+    )
+    assert backfill.started.wait(timeout=10)
+    busy = tick.tick(_utc(2026, 12, 3, 19, 5))
+    backfill.release.set()
+    assert worker is not None
+    worker.join(timeout=10)
+
+    assert busy is None
+    assert not calls
+    assert _runs(mariadb_client, "yearly_comparison_backfill") == [
+        ("success", datetime(2026, 12, 3, 19, 2))
+    ]
+
+
+@pytest.mark.parametrize(
+    ("now", "expected"),
+    [
+        (_utc(2026, 12, 3, 19, 7, 12), _utc(2026, 12, 3, 19, 15)),
+        (_utc(2026, 12, 3, 19, 55), _utc(2026, 12, 3, 20, 5)),
+        (_utc(2026, 12, 3, 23, 58), _utc(2026, 12, 4, 0, 5)),
+        # 25 Oct 2026: 01:58 BST, then 01:05 GMT.
+        (_utc(2026, 10, 25, 0, 58), _utc(2026, 10, 25, 1, 5)),
+        # 29 Mar 2026: 00:58 GMT, then 02:05 BST.
+        (_utc(2026, 3, 29, 0, 58), _utc(2026, 3, 29, 1, 5)),
+    ],
+)
+def test_the_next_tick_is_the_next_five_past_a_ten_minute_mark(
+    now: datetime, expected: datetime
+) -> None:
+    assert next_tick_after(now) == expected
+
+
+class _StoreThatLosesItsConnectionOnce:
+    """The test MariaDB, except the first job_run write fails."""
+
+    def __init__(self, mariadb_client: MariaDBClientBase) -> None:
+        self._mariadb_client = mariadb_client
+        self._failed = False
+
+    def latest_successes(self, job_names: list[str]) -> dict[str, datetime]:
+        return self._mariadb_client.latest_successes(job_names)
+
+    def record_job_run(self, job_name: str, status: str, **kwargs: object) -> None:
+        if not self._failed:
+            self._failed = True
+            raise ConnectionError("MariaDB connection lost")
+        self._mariadb_client.record_job_run(job_name, status, **kwargs)  # type: ignore[arg-type]
+
+
+def test_a_pass_that_cannot_record_its_run_is_logged_and_the_next_tick_runs_normally(
+    mariadb_client: MariaDBClientBase, caplog: pytest.LogCaptureFixture
+) -> None:
+    calls: list[str] = []
+    clock = _Clock()
+    tick = Tick(
+        [_logging_step("pricing_refresh", calls, hourly())],
+        _StoreThatLosesItsConnectionOnce(mariadb_client),
+        clock,
+    )
+
+    with caplog.at_level(logging.ERROR):
+        _tick_at(tick, clock, _utc(2026, 12, 3, 19, 5))
+    _tick_at(tick, clock, _utc(2026, 12, 3, 19, 15))
+
+    assert calls == ["pricing_refresh", "pricing_refresh"]
+    assert any(record.levelno == logging.ERROR for record in caplog.records)
+    assert _runs(mariadb_client, "pricing_refresh") == [
+        ("success", datetime(2026, 12, 3, 19, 15))
+    ]
+
+
+class _StopLoop(Exception):
+    pass
+
+
+def test_the_loop_sleeps_until_each_five_past_mark_and_ticks_there(
+    mariadb_client: MariaDBClientBase,
+) -> None:
+    clock = _Clock()
+    clock.now = _utc(2026, 12, 3, 19, 7, 12)
+    ticked_at: list[datetime] = []
+    ticked = threading.Event()
+    sleeps: list[float] = []
+
+    def record_tick() -> None:
+        ticked_at.append(clock.now)
+        ticked.set()
+
+    def fake_sleep(seconds: float) -> None:
+        sleeps.append(seconds)
+        if len(sleeps) == 2:
+            raise _StopLoop
+        clock.now += timedelta(seconds=seconds)
+
+    tick = Tick(
+        [Step(name="day_ahead_forecast", due=every_tick(), run=record_tick)],
+        mariadb_client,
+        clock,
+    )
+
+    with pytest.raises(_StopLoop):
+        tick.run_forever(fake_sleep)
+    assert ticked.wait(timeout=10)
+
+    assert sleeps == [468.0, 600.0]
+    assert ticked_at == [_utc(2026, 12, 3, 19, 15)]
+
+
+class _StoreThatCannotReadOnce:
+    """The test MariaDB, except the first read of last successes fails."""
+
+    def __init__(self, mariadb_client: MariaDBClientBase) -> None:
+        self._mariadb_client = mariadb_client
+        self._failed = False
+
+    def latest_successes(self, job_names: list[str]) -> dict[str, datetime]:
+        if not self._failed:
+            self._failed = True
+            raise ConnectionError("MariaDB connection lost")
+        return self._mariadb_client.latest_successes(job_names)
+
+    def record_job_run(self, job_name: str, status: str, **kwargs: object) -> None:
+        self._mariadb_client.record_job_run(job_name, status, **kwargs)  # type: ignore[arg-type]
+
+
+def test_the_loop_survives_a_tick_that_cannot_read_job_run_and_ticks_again(
+    mariadb_client: MariaDBClientBase, caplog: pytest.LogCaptureFixture
+) -> None:
+    clock = _Clock()
+    clock.now = _utc(2026, 12, 3, 19, 7, 12)
+    ticked = threading.Event()
+    sleeps: list[float] = []
+
+    def fake_sleep(seconds: float) -> None:
+        sleeps.append(seconds)
+        if len(sleeps) == 3:
+            raise _StopLoop
+        clock.now += timedelta(seconds=seconds)
+
+    tick = Tick(
+        [Step(name="day_ahead_forecast", due=every_tick(), run=ticked.set)],
+        _StoreThatCannotReadOnce(mariadb_client),
+        clock,
+    )
+
+    with caplog.at_level(logging.ERROR), pytest.raises(_StopLoop):
+        tick.run_forever(fake_sleep)
+
+    assert ticked.wait(timeout=10)
+    assert any(record.levelno == logging.ERROR for record in caplog.records)

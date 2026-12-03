@@ -1,3 +1,18 @@
+"""The Tick: one clock that decides which jobs are due, and one Worker that runs them.
+
+A Tick fires every ten minutes at :05, :15, ... :55 (see next_tick_after). At
+each Tick the steps whose Due Time has passed without a success are handed, in
+list order, to the single Worker thread. A step's Due Time is the latest
+scheduled instant at or before the Tick (see the due rules); it is due when it
+has no success on record, or its last success is before that Due Time.
+
+There is one Worker, so steps never overlap: a Tick that finds the Worker still
+busy is skipped with a WARNING. A step whose needs lack a success since its own
+Due Time is recorded as "skipped" and stays due. Outcomes land in job_run, so
+a restart resumes from the recorded successes. See ADR-0045.
+"""
+
+import logging
 import threading
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
@@ -68,6 +83,13 @@ def every_tick() -> DueRule:
 
 @dataclass(frozen=True)
 class Step:
+    """A named job: when it is due, what it runs, and the steps it needs.
+
+    `run` returning NOTHING_TO_DO records no job_run row, so the step stays due
+    and is checked again on the next Tick. Any other return is a success; a
+    raised exception is a failure.
+    """
+
     name: str
     due: DueRule
     run: Callable[[], Any]
@@ -91,32 +113,108 @@ def _is_due(step: Step, now: datetime, last_success: datetime | None) -> bool:
     return due_time is None or last_success is None or last_success < due_time
 
 
+def _needs_met(step: Step, now: datetime, successes: dict[str, datetime]) -> bool:
+    """Each need has a success since this step's Due Time (ever, if none)."""
+    due_time = step.due(now)
+    return all(
+        need in successes and (due_time is None or successes[need] >= due_time)
+        for need in step.needs
+    )
+
+
+def next_tick_after(now: datetime) -> datetime:
+    """The first instant strictly after now at :05, :15, ... :55 (aware UTC)."""
+    now = now.astimezone(UTC)
+    floor = now.replace(minute=now.minute // 10 * 10, second=0, microsecond=0)
+    candidate = floor + timedelta(minutes=5)
+    return candidate if candidate > now else candidate + timedelta(minutes=10)
+
+
 class Tick:
+    """Runs due steps on one daemon Worker thread and records each outcome."""
+
     def __init__(
-        self, steps: Sequence[Step], store: _Store, clock: Callable[[], datetime]
+        self,
+        steps: Sequence[Step],
+        store: _Store,
+        clock: Callable[[], datetime],
+        logger: logging.Logger | None = None,
     ) -> None:
         self._steps = list(steps)
         self._store = store
         self._clock = clock
+        self._logger = logger or logging.getLogger(__name__)
+        self._worker: threading.Thread | None = None
+        self._running = ""
 
     def tick(self, now: datetime) -> threading.Thread | None:
+        """Hand the due steps to the Worker; None if busy (logged) or none due."""
+        if self._busy():
+            self._logger.warning(
+                "Tick at %s skipped: worker still running %s.", now, self._running
+            )
+            return None
         last = self._store.latest_successes([s.name for s in self._steps])
         due = [s for s in self._steps if _is_due(s, now, last.get(s.name))]
         if not due:
             return None
-        worker = threading.Thread(target=self._work, args=(due,))
+        return self._start(due, last, now)
+
+    def submit(self, step: Step) -> threading.Thread | None:
+        """Run one step on the Worker now, without a due check; None if busy."""
+        if self._busy():
+            return None
+        return self._start([step], {}, self._clock())
+
+    def _busy(self) -> bool:
+        return self._worker is not None and self._worker.is_alive()
+
+    def run_forever(self, sleep: Callable[[float], None]) -> None:
+        """Sleep to each :05 mark and tick there; a failed tick is logged."""
+        while True:
+            now = self._clock()
+            sleep((next_tick_after(now) - now).total_seconds())
+            try:
+                self.tick(self._clock())
+            except Exception:  # pylint: disable=broad-exception-caught
+                self._logger.exception("Tick failed.")
+
+    def _start(
+        self, steps: list[Step], successes: dict[str, datetime], now: datetime
+    ) -> threading.Thread:
+        worker = threading.Thread(
+            target=self._work, args=(steps, successes, now), daemon=True
+        )
+        self._worker = worker
         worker.start()
         return worker
 
-    def _work(self, steps: list[Step]) -> None:
+    def _work(
+        self, steps: list[Step], successes: dict[str, datetime], now: datetime
+    ) -> None:
+        try:
+            self._run_pass(steps, successes, now)
+        except Exception:  # pylint: disable=broad-exception-caught
+            self._logger.exception("Tick pass at %s failed.", now)
+
+    def _run_pass(
+        self, steps: list[Step], successes: dict[str, datetime], now: datetime
+    ) -> None:
         for step in steps:
+            if not _needs_met(step, now, successes):
+                self._store.record_job_run(step.name, "skipped", ran_at=self._clock())
+                continue
+            self._running = step.name
             try:
                 result = step.run()
-            except Exception as e:
+            except Exception as e:  # pylint: disable=broad-exception-caught
+                self._logger.exception("%s failed.", step.name)
                 self._store.record_job_run(
                     step.name, "failure", error=str(e), ran_at=self._clock()
                 )
             else:
                 if result is NOTHING_TO_DO:
                     continue
-                self._store.record_job_run(step.name, "success", ran_at=self._clock())
+                ran_at = self._clock()
+                self._store.record_job_run(step.name, "success", ran_at=ran_at)
+                successes[step.name] = ran_at
