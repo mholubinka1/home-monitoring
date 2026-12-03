@@ -127,6 +127,10 @@ which supersedes ADR-0007 for octopus-app.
   - **The Worker** runs the list in order. Before each step it checks that step's `needs`
     against the successes read at the Tick plus any recorded earlier in this pass. If a
     need has not succeeded since this step's Due Time, it records `skipped` and moves on.
+    That Due Time is taken at the instant the step starts, not at the Tick, so a pass
+    that crosses an hour boundary does not run a step on its need's previous-hour data.
+    (Changed in Copilot review: agile retried 18:55-19:02, then cost ran at 19:02 on
+    18:55 agile data and counted as done for 19:00, so it missed the 19:05 agile.)
   - It stamps every `job_run` row it writes with `clock()`, read when the step starts:
     a run that began before a Due Time read data from before it, so it must not count
     as done for that Due Time. (Changed in code review: a retry starting at 18:55 and

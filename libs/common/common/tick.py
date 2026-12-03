@@ -196,21 +196,21 @@ class Tick:
         self, steps: list[Step], successes: dict[str, datetime], now: datetime
     ) -> None:
         try:
-            self._run_pass(steps, successes, now)
+            self._run_pass(steps, successes)
         except Exception:  # pylint: disable=broad-exception-caught
             self._logger.exception("Tick pass at %s failed.", now)
 
-    def _run_pass(
-        self, steps: list[Step], successes: dict[str, datetime], now: datetime
-    ) -> None:
+    def _run_pass(self, steps: list[Step], successes: dict[str, datetime]) -> None:
         for step in steps:
-            if not _needs_met(step, now, successes):
-                self._store.record_job_run(step.name, "skipped", ran_at=self._clock())
-                continue
-            self._running = step.name
             # Stamped when the step starts: a run that began before a Due Time
             # read data from before it, so it must not count as done for it.
+            # Needs are judged at that instant too, so a pass that crosses the
+            # hour does not run a step on its need's previous-hour data.
             started = self._clock()
+            if not _needs_met(step, started, successes):
+                self._store.record_job_run(step.name, "skipped", ran_at=started)
+                continue
+            self._running = step.name
             try:
                 result = step.run()
             except Exception as e:  # pylint: disable=broad-exception-caught

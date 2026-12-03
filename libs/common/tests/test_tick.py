@@ -310,6 +310,44 @@ def test_a_retry_that_finishes_after_the_hour_is_stamped_when_it_started_and_run
     )
 
 
+def test_a_dependent_reached_after_the_hour_waits_for_its_need_to_run_for_that_hour(
+    mariadb_client: MariaDBClientBase,
+) -> None:
+    calls: list[str] = []
+    clock = _Clock()
+
+    def slow_agile() -> None:
+        calls.append("agile_forecast_refresh")
+        clock.now += timedelta(minutes=7)  # 18:55 -> 19:02 while it runs
+
+    tick = Tick(
+        [
+            Step(name="agile_forecast_refresh", due=hourly(), run=slow_agile),
+            Step(
+                name="cost_forecast_refresh",
+                due=hourly(),
+                run=lambda: calls.append("cost_forecast_refresh"),
+                needs=("agile_forecast_refresh",),
+            ),
+        ],
+        mariadb_client,
+        clock,
+    )
+
+    _tick_at(tick, clock, _utc(2026, 12, 3, 18, 55))
+    _tick_at(tick, clock, _utc(2026, 12, 3, 19, 5))
+
+    assert calls == [
+        "agile_forecast_refresh",
+        "agile_forecast_refresh",
+        "cost_forecast_refresh",
+    ]
+    assert _runs(mariadb_client, "cost_forecast_refresh")[0] == (
+        "skipped",
+        datetime(2026, 12, 3, 19, 2),
+    )
+
+
 def test_a_failing_step_is_recorded_with_its_error_and_logged_with_its_name(
     mariadb_client: MariaDBClientBase, caplog: pytest.LogCaptureFixture
 ) -> None:
