@@ -288,25 +288,6 @@ class MariaDBClientBase:
             )
             return row.postcode if row is not None else None
 
-    def has_successful_job_run(self, job_name: str) -> bool:
-        with self.session_read_scope() as session:
-            return (
-                session.query(job_run)
-                .filter_by(job_name=job_name, status="success")
-                .first()
-                is not None
-            )
-
-    def latest_job_run_is_successful(self, job_name: str) -> bool:
-        with self.session_read_scope() as session:
-            latest = (
-                session.query(job_run)
-                .filter_by(job_name=job_name)
-                .order_by(job_run.ran_at.desc(), job_run.id.desc())
-                .first()
-            )
-            return latest is not None and latest.status == "success"
-
     def latest_successes(self, job_names: Sequence[str]) -> dict[str, datetime]:
         with self.session_read_scope() as session:
             rows = (

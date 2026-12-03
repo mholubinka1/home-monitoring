@@ -7,11 +7,11 @@ from decimal import Decimal
 from unittest.mock import Mock
 
 from common.mariadb.model import job_run
-from common.tick import Tick
+from common.tick import Step, Tick, every_tick, hourly
 from octopus_app.data.consumption_summary import ConsumptionSummaryBackfill
 from octopus_app.data.model import ConsumptionSummary, Energy
 from octopus_app.data.mysql.client import MariaDBClient
-from octopus_app.main import run_backfill_at_startup
+from octopus_app.main import run_backfill_at_startup, run_startup_steps
 
 STARTUP = dt(2026, 10, 10, tzinfo=UTC)
 
@@ -120,6 +120,29 @@ def test_the_backfill_is_submitted_when_one_energy_has_no_summary_rows_at_all(
     backfill = Mock(spec=ConsumptionSummaryBackfill)
 
     assert _submitted(backfill, mariadb_client)
+
+
+def test_a_restart_late_in_the_midnight_window_calculates_the_day_ahead_before_the_backfill(
+    mariadb_client: MariaDBClient,
+) -> None:
+    order: list[str] = []
+    backfill = Mock(spec=ConsumptionSummaryBackfill)
+    backfill.run.side_effect = lambda: order.append("backfill")
+    tick = _tick(mariadb_client)
+    steps = [
+        Step("pricing_refresh", hourly(), lambda: order.append("pricing")),
+        Step("day_ahead_forecast", every_tick(), lambda: order.append("day_ahead")),
+    ]
+
+    worker = run_startup_steps(tick, steps, backfill, mariadb_client, as_of=STARTUP)
+    assert worker is not None
+    worker.join(timeout=10)
+
+    assert order == ["day_ahead", "backfill"]
+    assert _runs(mariadb_client) == [
+        ("day_ahead_forecast", "success"),
+        ("yearly_comparison_backfill", "success"),
+    ]
 
 
 def test_a_failing_backfill_is_recorded_once_and_waits_for_the_next_start(

@@ -163,6 +163,24 @@ def run_backfill_at_startup(
     return tick.submit(Step(YEARLY_COMPARISON_BACKFILL_JOB, every_tick(), backfill.run))
 
 
+def run_startup_steps(
+    tick: Tick,
+    steps: list[Step],
+    backfill: ConsumptionSummaryBackfill,
+    mariadb: MariaDBClient,
+    as_of: dt | None = None,
+) -> threading.Thread | None:
+    """Checks the Day-Ahead Forecast once and waits for it, so a restart late in the
+    00:00-01:00 window still calculates that night's forecast (ADR-0044) rather than
+    waiting for the first Tick; then hands the yearly backfill to the Worker if needed.
+    """
+    day_ahead = next(step for step in steps if step.name == DAY_AHEAD_FORECAST_JOB)
+    worker = tick.submit(day_ahead)
+    if worker is not None:
+        worker.join()
+    return run_backfill_at_startup(backfill, mariadb, tick, as_of)
+
+
 def main() -> None:
     logger.info("Starting octopus-app.")
 
@@ -187,26 +205,24 @@ def main() -> None:
         client.mariadb, client.region_code, settings.comfort_windows
     )
     startup(consumption, refresh_config)
-    tick = Tick(
-        build_steps(
-            refresh_config,
-            consumption=consumption,
-            pricing=pricing,
-            agile_forecast=AgileForecastRetriever(client),
-            cost_forecast=CostForecastRetriever(client),
-            heating_hour=HeatingIntervalJob(client.mariadb, client.region_code),
-            comfort_day=ComfortDayJob(client.mariadb, settings.comfort_windows),
-            thermal_model=ThermalModelJob(client.mariadb),
-            room_forecast=room_forecast,
-            consumption_summary=ConsumptionSummaryRetriever(client.mariadb),
-            heating=HeatingModelJob(client.mariadb),
-            pruner=DataPruner(client.mariadb, refresh_config.retention),
-        ),
-        client.mariadb,
-        clock=lambda: dt.now(datetime.UTC),
-        logger=logger,
+    steps = build_steps(
+        refresh_config,
+        consumption=consumption,
+        pricing=pricing,
+        agile_forecast=AgileForecastRetriever(client),
+        cost_forecast=CostForecastRetriever(client),
+        heating_hour=HeatingIntervalJob(client.mariadb, client.region_code),
+        comfort_day=ComfortDayJob(client.mariadb, settings.comfort_windows),
+        thermal_model=ThermalModelJob(client.mariadb),
+        room_forecast=room_forecast,
+        consumption_summary=ConsumptionSummaryRetriever(client.mariadb),
+        heating=HeatingModelJob(client.mariadb),
+        pruner=DataPruner(client.mariadb, refresh_config.retention),
     )
-    run_backfill_at_startup(ConsumptionSummaryBackfill(client), client.mariadb, tick)
+    tick = Tick(
+        steps, client.mariadb, clock=lambda: dt.now(datetime.UTC), logger=logger
+    )
+    run_startup_steps(tick, steps, ConsumptionSummaryBackfill(client), client.mariadb)
     tick.run_forever(time.sleep)
 
 

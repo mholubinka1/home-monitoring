@@ -20,4 +20,4 @@ So one Tick, at :05, :15, :25 and so on each hour, now decides what runs. Each j
 - Supersedes ADR-0007 for octopus-app. hive-app keeps per-job threads until its own Tick (architecture step 7).
 - `consumption_refresh` and the daily `consumption_backfill` can no longer overlap, so the cursor race that [ADR-0011](0011-periodic-consumption-backfill-full-window-reuse.md) accepted is gone.
 - `job_run` gets one `failure` row per attempt and one `skipped` row per dependent per Tick during an outage.
-- Startup keeps only the Startup Backfill and the yearly-comparison backfill. The other startup syncs are gone, because the first Tick catches up whatever is due.
+- Startup keeps only the Startup Backfill, one Day-Ahead Forecast check (so a restart late in the 00:00–01:00 window still calculates that night's forecast, as [ADR-0044](0044-the-day-ahead-forecast-is-calculated-at-midnight-under-the-programmed-schedule.md) needs) and the yearly-comparison backfill. The other startup syncs are gone, because the first Tick catches up whatever is due.

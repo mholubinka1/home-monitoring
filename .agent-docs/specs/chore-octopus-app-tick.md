@@ -78,10 +78,13 @@ which supersedes ADR-0007 for octopus-app.
     log, so that a hang is visible in the logs and never queues up work.
 14. As the operator, I want the Tick never to wait for a job, so that ADR-0007's reason
     (the loop never blocks) still holds.
-15. As the operator, I want startup to keep only the Startup Backfill and the
-    yearly-comparison backfill, so that a restart does no redundant syncs. The yearly
-    backfill runs as the Worker's first job, so on a fresh install the first heating fit
-    waits for it.
+15. As the operator, I want startup to keep only the Startup Backfill, one Day-Ahead
+    Forecast check and the yearly-comparison backfill, so that a restart does no redundant
+    syncs. The day-ahead check runs first and is waited for, so a restart late in the
+    00:00–01:00 window still calculates that night's forecast (ADR-0044); outside the
+    window it finds nothing to do. The yearly backfill then runs on the Worker, so on a
+    fresh install the first heating fit waits for it. (Day-ahead check added in code
+    review.)
 16. As the operator, I want the clock changes handled. On the autumn change the repeated
     hour still gets its own hourly run, and on the spring change the skipped hour causes no
     error or double run. So that the room forecast and pricing stay hourly all year.
@@ -176,9 +179,12 @@ which supersedes ADR-0007 for octopus-app.
   2. Builds `MonitoringClient`.
   3. Runs the Startup Backfill. It is still blocking, because `consumption_refresh` needs
      the cursor it seeds.
-  4. Builds the Tick. If the data gate says so (rule unchanged:
-     `run_backfill_at_startup`'s 183 counted days), it submits `yearly_comparison_backfill`.
+  4. Builds the Tick, then `run_startup_steps`: it submits the `day_ahead_forecast` step
+     and waits for it, then, if the data gate says so (rule unchanged:
+     `run_backfill_at_startup`'s 183 counted days), submits `yearly_comparison_backfill`.
   5. Calls `run_forever(time.sleep)`.
+- **`MariaDBClientBase.has_successful_job_run` and `latest_job_run_is_successful`** lose
+  their last production caller and are deleted with their tests (code review).
 - **Deleted from `main`:**
   - `_with_backoff_recording`, `_run_in_background`, `_run_with_backoff_in_background` and
     `_schedule_refresh_job`
