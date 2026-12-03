@@ -163,6 +163,9 @@ class Tick:
     def submit(self, step: Step) -> threading.Thread | None:
         """Run one step on the Worker now, without a due check; None if busy."""
         if self._busy():
+            self._logger.warning(
+                "%s not submitted: worker still running %s.", step.name, self._running
+            )
             return None
         return self._start([step], {}, self._clock())
 
@@ -205,16 +208,18 @@ class Tick:
                 self._store.record_job_run(step.name, "skipped", ran_at=self._clock())
                 continue
             self._running = step.name
+            # Stamped when the step starts: a run that began before a Due Time
+            # read data from before it, so it must not count as done for it.
+            started = self._clock()
             try:
                 result = step.run()
             except Exception as e:  # pylint: disable=broad-exception-caught
                 self._logger.exception("%s failed.", step.name)
                 self._store.record_job_run(
-                    step.name, "failure", error=str(e), ran_at=self._clock()
+                    step.name, "failure", error=str(e), ran_at=started
                 )
             else:
                 if result is NOTHING_TO_DO:
                     continue
-                ran_at = self._clock()
-                self._store.record_job_run(step.name, "success", ran_at=ran_at)
-                successes[step.name] = ran_at
+                self._store.record_job_run(step.name, "success", ran_at=started)
+                successes[step.name] = started

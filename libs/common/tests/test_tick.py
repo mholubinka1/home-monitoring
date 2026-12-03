@@ -284,6 +284,32 @@ def _failing_step(name: str, calls: list[str]) -> Step:
     return Step(name=name, due=hourly(), run=fail)
 
 
+def test_a_retry_that_finishes_after_the_hour_is_stamped_when_it_started_and_runs_again(
+    mariadb_client: MariaDBClientBase,
+) -> None:
+    calls: list[str] = []
+    clock = _Clock()
+
+    def slow_pricing() -> None:
+        calls.append("pricing_refresh")
+        clock.now += timedelta(minutes=7)  # 18:55 -> 19:02 while it runs
+
+    tick = Tick(
+        [Step(name="pricing_refresh", due=hourly(), run=slow_pricing)],
+        mariadb_client,
+        clock,
+    )
+
+    _tick_at(tick, clock, _utc(2026, 12, 3, 18, 55))
+    _tick_at(tick, clock, _utc(2026, 12, 3, 19, 5))
+
+    assert calls == ["pricing_refresh", "pricing_refresh"]
+    assert _runs(mariadb_client, "pricing_refresh")[0] == (
+        "success",
+        datetime(2026, 12, 3, 18, 55),
+    )
+
+
 def test_a_failing_step_is_recorded_with_its_error_and_logged_with_its_name(
     mariadb_client: MariaDBClientBase, caplog: pytest.LogCaptureFixture
 ) -> None:
@@ -424,6 +450,38 @@ def test_a_tick_that_finds_the_worker_busy_hands_nothing_over_and_warns(
     assert calls == ["agile_forecast_refresh"]
     assert any(
         record.levelno == logging.WARNING and "pricing_refresh" in record.getMessage()
+        for record in caplog.records
+    )
+
+
+def test_a_step_submitted_while_the_worker_is_busy_is_not_run_and_warns(
+    mariadb_client: MariaDBClientBase, caplog: pytest.LogCaptureFixture
+) -> None:
+    clock = _Clock()
+    pricing = _BlockingStep()
+    backfill_calls: list[str] = []
+    tick = Tick(
+        [Step(name="pricing_refresh", due=hourly(), run=pricing)],
+        mariadb_client,
+        clock,
+    )
+    clock.now = _utc(2026, 12, 3, 19, 5)
+    worker = tick.tick(clock.now)
+    assert pricing.started.wait(timeout=10)
+
+    with caplog.at_level(logging.WARNING):
+        submitted = tick.submit(
+            _logging_step("yearly_comparison_backfill", backfill_calls, every_tick())
+        )
+    pricing.release.set()
+    assert worker is not None
+    worker.join(timeout=10)
+
+    assert submitted is None
+    assert not backfill_calls
+    assert any(
+        record.levelno == logging.WARNING
+        and "yearly_comparison_backfill" in record.getMessage()
         for record in caplog.records
     )
 
