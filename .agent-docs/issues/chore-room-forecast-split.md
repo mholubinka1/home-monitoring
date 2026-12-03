@@ -1,3 +1,5 @@
+> Work complete — PR ready to merge.
+
 # Issues: chore-room-forecast-split
 
 ## Forecast Inputs: one snapshot of everything the Room Forecast starts from
