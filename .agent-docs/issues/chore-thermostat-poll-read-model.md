@@ -1,3 +1,5 @@
+> Work complete — PR ready to merge.
+
 # Issues: chore-thermostat-poll-read-model
 
 ## Thermostat Poll value, with the Comfort rules switched to it
