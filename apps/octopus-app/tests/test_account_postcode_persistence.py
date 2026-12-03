@@ -15,9 +15,9 @@ from octopus_app.common.config import (
 from octopus_app.data.base import MonitoringClient
 from octopus_app.data.mysql.client import MariaDBClient
 
-ACCOUNT_ENDPOINT = "https://api.octopus.energy/v1/accounts/A-1234ABCD"
+ACCOUNT_ENDPOINT = "https://api.oegb-kraken.energy/v1/accounts/A-1234ABCD"
 GRID_SUPPLY_POINTS_ENDPOINT = (
-    "https://api.octopus.energy/v1/industry/grid-supply-points"
+    "https://api.oegb-kraken.energy/v1/industry/grid-supply-points"
 )
 
 

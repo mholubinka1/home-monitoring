@@ -27,7 +27,7 @@ from octopus_app.data.octopus.model import (
     Rate,
 )
 
-GRAPHQL_ENDPOINT = "https://api.octopus.energy/v1/graphql/"
+GRAPHQL_ENDPOINT = "https://api.oegb-kraken.energy/v1/graphql/"
 PRODUCT_CODE = "VAR-24-10-01"
 REGION = "H"
 

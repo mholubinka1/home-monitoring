@@ -19,7 +19,7 @@ from octopus_app.data.octopus.model import (
 )
 from octopus_app.data.pricing import PricingRetriever
 
-PRODUCTS_ENDPOINT = "https://api.octopus.energy/v1/products/"
+PRODUCTS_ENDPOINT = "https://api.oegb-kraken.energy/v1/products/"
 
 RETENTION_DAYS = 45
 REFRESHED_AT = datetime(2026, 1, 15, 12, tzinfo=UTC)
@@ -160,7 +160,7 @@ def _mock_electricity_rate_endpoints(
 ) -> None:
     responses.add(
         responses.GET,
-        f"https://api.octopus.energy/v1/products/{product_code}/electricity-tariffs/"
+        f"https://api.oegb-kraken.energy/v1/products/{product_code}/electricity-tariffs/"
         f"{tariff_code}/standard-unit-rates/",
         json={
             "results": [
@@ -176,7 +176,7 @@ def _mock_electricity_rate_endpoints(
     )
     responses.add(
         responses.GET,
-        f"https://api.octopus.energy/v1/products/{product_code}/electricity-tariffs/"
+        f"https://api.oegb-kraken.energy/v1/products/{product_code}/electricity-tariffs/"
         f"{tariff_code}/standing-charges/",
         json={
             "results": [
@@ -197,7 +197,7 @@ def _mock_gas_rate_endpoints(
 ) -> None:
     responses.add(
         responses.GET,
-        f"https://api.octopus.energy/v1/products/{product_code}/gas-tariffs/"
+        f"https://api.oegb-kraken.energy/v1/products/{product_code}/gas-tariffs/"
         f"{tariff_code}/standard-unit-rates/",
         json={
             "results": [
@@ -213,7 +213,7 @@ def _mock_gas_rate_endpoints(
     )
     responses.add(
         responses.GET,
-        f"https://api.octopus.energy/v1/products/{product_code}/gas-tariffs/"
+        f"https://api.oegb-kraken.energy/v1/products/{product_code}/gas-tariffs/"
         f"{tariff_code}/standing-charges/",
         json={
             "results": [
@@ -526,7 +526,7 @@ def test_a_failing_agreement_s_rate_fetch_is_skipped_without_blocking_others(
     )
     responses.add(
         responses.GET,
-        "https://api.octopus.energy/v1/products/VAR-22-11-01/electricity-tariffs/"
+        "https://api.oegb-kraken.energy/v1/products/VAR-22-11-01/electricity-tariffs/"
         "E-1R-VAR-22-11-01-A/standard-unit-rates/",
         json={"detail": "Bad request"},
         status=400,
@@ -600,7 +600,7 @@ def test_a_failing_comparison_product_s_rate_fetch_is_skipped_without_blocking_o
     )
     responses.add(
         responses.GET,
-        "https://api.octopus.energy/v1/products/VAR-22-11-01/electricity-tariffs/"
+        "https://api.oegb-kraken.energy/v1/products/VAR-22-11-01/electricity-tariffs/"
         "E-1R-VAR-22-11-01-H/standard-unit-rates/",
         json={"detail": "Bad request"},
         status=400,

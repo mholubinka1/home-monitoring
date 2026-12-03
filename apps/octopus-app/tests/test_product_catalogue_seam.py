@@ -5,8 +5,8 @@ from octopus_app.data.mysql import model
 from octopus_app.data.mysql.client import MariaDBClient
 from octopus_app.data.octopus.api import OctopusEnergyAPIClient
 
-PRODUCTS_ENDPOINT = "https://api.octopus.energy/v1/products/"
-PRODUCT_DETAIL_ENDPOINT = "https://api.octopus.energy/v1/products/VAR-22-11-01/"
+PRODUCTS_ENDPOINT = "https://api.oegb-kraken.energy/v1/products/"
+PRODUCT_DETAIL_ENDPOINT = "https://api.oegb-kraken.energy/v1/products/VAR-22-11-01/"
 
 
 @responses.activate

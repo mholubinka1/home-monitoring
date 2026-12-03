@@ -9,7 +9,7 @@ from octopus_app.common.exceptions import APIError
 from octopus_app.data.octopus.kraken import BillingPeriodClient, KrakenTransport
 from octopus_app.data.octopus.model import BillingPeriod
 
-GRAPHQL_ENDPOINT = "https://api.octopus.energy/v1/graphql/"
+GRAPHQL_ENDPOINT = "https://api.oegb-kraken.energy/v1/graphql/"
 
 
 def _mock_token_mint() -> None:

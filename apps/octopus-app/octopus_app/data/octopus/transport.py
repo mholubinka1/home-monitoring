@@ -11,9 +11,11 @@ REQUEST_TIMEOUT_SECONDS = 30
 
 T = TypeVar("T", bound=BaseModel)
 
+OCTOPUS_API_ROOT = "https://api.oegb-kraken.energy/v1/"
+
 
 class OctopusTransport:
-    base_url: str = "https://api.octopus.energy/v1/"
+    base_url: str = OCTOPUS_API_ROOT
 
     def __init__(self, settings: OctopusAPISettings) -> None:
         # Shared across concurrent background job threads (see
