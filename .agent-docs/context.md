@@ -275,6 +275,14 @@ _Avoid_: indoor forecast, temperature forecast (ambiguous with Weather Forecast)
 **Day-Ahead Forecast**:
 The Room Forecast for a local day calculated at that day's midnight from the room as it then was, under the Hive schedule as programmed (never a hold or OFF in force) and under the Comfort Plan, so each day can be compared with what happened. When no calculation succeeds by 01:00, the last forecast made before midnight stands in, if one exists.
 
+**Forecast Inputs**:
+Everything a Room Forecast starts from as at one instant: the Thermal Model, the newest reading, weather, boiler power, gas rates, the weekly schedule, the thermostat's hold, the Comfort Temperature and the stored plan slots. When one it cannot do without is missing or stale, it is instead the reason the forecast cannot start.
+_Avoid_: forecast context, inputs bundle
+
+**Forecast Scenario**:
+One way the room could go over the horizon: Current (the Hive schedule, or the thermostat's hold while one is in force) or Plan (the Comfort Plan). From the Forecast Inputs it yields its live line, its Day-Ahead Forecast and its slots, or the reason it is skipped.
+_Avoid_: scenario run, forecast mode
+
 **Comfort Plan**:
 The least heating that keeps the room at the Comfort Temperature throughout the Comfort Window, including the pre-heat. It switches on and off on 2-minute marks, the thermostat's reading interval. Once the Comfort Schedule is enabled it is written to Hive; until then it is advice only.
 _Avoid_: recommended schedule, optimised schedule
