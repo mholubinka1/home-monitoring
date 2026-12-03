@@ -120,3 +120,28 @@ def test_a_window_of_thermostat_polls_is_empty_when_hive_app_has_never_run(
     )
 
     assert polls == []
+
+
+def test_the_latest_thermostat_poll_is_the_newest_at_or_before_the_bound(
+    mariadb_client: MariaDBClient,
+) -> None:
+    oldest = _poll(0)
+    at_bound = _poll(2, mode="MANUAL", target_temp=10.0, online=None)
+    newest = _poll(4, state="ON", boost_active=True)
+    _seed_polls(mariadb_client, newest, oldest, at_bound)
+
+    assert (
+        mariadb_client.read_latest_thermostat_poll(datetime(2026, 11, 20, 18, 3))
+        == at_bound
+    )
+    assert (
+        mariadb_client.read_latest_thermostat_poll(datetime(2026, 11, 20, 18, 2))
+        == at_bound
+    )
+    assert mariadb_client.read_latest_thermostat_poll() == newest
+
+
+def test_there_is_no_latest_thermostat_poll_when_hive_app_has_never_run(
+    mariadb_client_without_weather_tables: MariaDBClient,
+) -> None:
+    assert mariadb_client_without_weather_tables.read_latest_thermostat_poll() is None

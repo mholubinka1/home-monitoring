@@ -1092,11 +1092,10 @@ class MariaDBClient(MariaDBClientBase):  # pylint: disable=too-many-public-metho
             return None
         return None if row is None else row.schedule
 
-    def read_latest_heating_status(
+    def read_latest_thermostat_poll(
         self, at_or_before: datetime | None = None
-    ) -> tuple[datetime, float | None, str | None, float | None, bool | None] | None:
-        """The newest thermostat poll's (time, room temperature, mode, target
-        temperature, boost active), at or before the bound when given, or None
+    ) -> ThermostatPoll | None:
+        """The newest Thermostat Poll, at or before the bound when given, or None
         when there is none or hive-app's table is missing."""
         hs = heating_status_table
         try:
@@ -1104,9 +1103,11 @@ class MariaDBClient(MariaDBClientBase):  # pylint: disable=too-many-public-metho
                 query = session.query(
                     hs.c.polled_at,
                     hs.c.current_temp,
-                    hs.c.mode,
                     hs.c.target_temp,
+                    hs.c.mode,
+                    hs.c.state,
                     hs.c.boost_active,
+                    hs.c.online,
                 )
                 if at_or_before is not None:
                     query = query.filter(
@@ -1120,12 +1121,14 @@ class MariaDBClient(MariaDBClientBase):  # pylint: disable=too-many-public-metho
         return (
             None
             if row is None
-            else (
-                row.polled_at,
-                row.current_temp,
-                row.mode,
-                row.target_temp,
-                row.boost_active,
+            else ThermostatPoll(
+                polled_at=row.polled_at,
+                current_temp=row.current_temp,
+                target_temp=row.target_temp,
+                mode=row.mode,
+                state=row.state,
+                boost_active=row.boost_active,
+                online=row.online,
             )
         )
 

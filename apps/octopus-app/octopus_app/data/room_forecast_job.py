@@ -27,6 +27,7 @@ from octopus_app.data.thermal import (
     WATTS_PER_KILOWATT,
     ThermalNumbers,
 )
+from octopus_app.data.thermostat_poll import ThermostatPoll
 
 logging.config.dictConfig(config)
 logger: Logger = getLogger(APP_LOGGER_NAME)
@@ -41,9 +42,6 @@ MANUAL_MODE = "MANUAL"
 MAX_READING_AGE = timedelta(minutes=30)
 STORED_MINUTES = 10  # one row per this many minutes
 STORED_SPAN = timedelta(minutes=STORED_MINUTES)
-
-
-_Status = tuple[datetime, float | None, str | None, float | None, bool | None]
 
 
 class DayAheadNotCalculated(RuntimeError):
@@ -109,8 +107,8 @@ class RoomForecastJob:
         built = self._inputs(now, end, tomorrow)
         if built is None:
             return
-        inputs, status = built
-        self._store_current(inputs, _held_target(status[2], status[3], status[4]))
+        inputs, poll = built
+        self._store_current(inputs, _held_target(poll))
         self._store_plan(inputs, today)
 
     def refresh_day_ahead(self, now: datetime | None = None) -> bool:
@@ -199,22 +197,22 @@ class RoomForecastJob:
         end: datetime,
         day_ahead_day: tuple[datetime, datetime],
         computed_at: datetime | None = None,
-    ) -> tuple[_Inputs, _Status] | None:
+    ) -> tuple[_Inputs, ThermostatPoll] | None:
         """What both forecasts start from, with the newest reading at or before
         now, or None (logged) when one is missing."""
         stored = self._mariadb.read_latest_thermal_model()
-        status = self._mariadb.read_latest_heating_status(now)
+        poll = self._mariadb.read_latest_thermostat_poll(now)
         model = None if stored is None else _room_model_of(stored.model)
         if model is None:
             logger.info("Room forecast: no usable thermal model, nothing stored.")
             return None
-        if status is None or status[1] is None:
+        if poll is None or poll.current_temp is None:
             logger.info("Room forecast: no thermostat reading, nothing stored.")
             return None
-        if now.replace(tzinfo=None) - status[0] > MAX_READING_AGE:
+        if now.replace(tzinfo=None) - poll.polled_at > MAX_READING_AGE:
             logger.info("Room forecast: the newest reading is stale, nothing stored.")
             return None
-        first = status[0].replace(minute=0, second=0, microsecond=0)
+        first = poll.polled_at.replace(minute=0, second=0, microsecond=0)
         weather = self._mariadb.read_hourly_weather_forecast(first, end)
         hours = _hours_with_weather(weather, first, end)
         if not hours:
@@ -224,9 +222,9 @@ class RoomForecastJob:
         inputs = _Inputs(
             model,
             room_forecast.Start(
-                status[1],
-                local_day.local_wall_time_of(status[0]),
-                self._recorded_demand(model, status[0]),
+                poll.current_temp,
+                local_day.local_wall_time_of(poll.polled_at),
+                self._recorded_demand(model, poll.polled_at),
             ),
             hours,
             [
@@ -246,7 +244,7 @@ class RoomForecastJob:
             ),
             computed_at or now.replace(tzinfo=None),
         )
-        return inputs, status
+        return inputs, poll
 
     def _store_current(self, inputs: _Inputs, held: float | None) -> None:
         schedule = WeeklySchedule(self._mariadb.read_latest_heating_schedule())
@@ -496,16 +494,14 @@ def _programmed(
     )
 
 
-def _held_target(
-    mode: str | None, target: float | None, boost_active: bool | None
-) -> float | None:
+def _held_target(poll: ThermostatPoll) -> float | None:
     """The target the thermostat holds for the whole horizon, or None when it
     follows the Hive schedule. OFF will not heat; MANUAL with no boost running
     (the Away Override, or set by hand) holds its stored target."""
-    if mode == OFF_MODE:
+    if poll.mode == OFF_MODE:
         return room_forecast.NO_TARGET
-    if mode == MANUAL_MODE and not boost_active:
-        return target
+    if poll.mode == MANUAL_MODE and not poll.boost_active:
+        return poll.target_temp
     return None
 
 

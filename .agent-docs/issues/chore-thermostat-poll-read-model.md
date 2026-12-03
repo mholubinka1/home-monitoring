@@ -69,9 +69,9 @@ The client's latest read returns the newest Thermostat Poll at or before an inst
 
 ### Acceptance criteria
 
-- [ ] Given several polls, when the latest at or before a bound is read, then the newest at or before it comes back as a Thermostat Poll; and with no bound, the newest overall.
-- [ ] Given hive-app's table missing, when the latest is read, then it is None.
-- [ ] Given the Room Forecast job suites, when they run after the switch, then they pass unchanged.
-- [ ] Given generated polls (None values, offline, boost with state OFF, half-degree targets), when the old-vs-new script compares main's functions with the branch's, then there are zero mismatches, and a planted mutation is caught.
+- [x] Given several polls, when the latest at or before a bound is read, then the newest at or before it comes back as a Thermostat Poll; and with no bound, the newest overall.
+- [x] Given hive-app's table missing, when the latest is read, then it is None.
+- [x] Given the Room Forecast job suites, when they run after the switch, then they pass unchanged.
+- [x] Given generated polls (None values, offline, boost with state OFF, half-degree targets), when the old-vs-new script compares main's functions with the branch's, then there are zero mismatches, and a planted mutation is caught. (600 scenarios, 13,800 results, 0 mismatches; NULL-online-not-evidence mutation: 414 caught; offline-not-Heating-On mutation: 2,132 caught.)
 
 ---
