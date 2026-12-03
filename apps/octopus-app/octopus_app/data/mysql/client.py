@@ -169,6 +169,32 @@ heating_schedule_table = Table(
 LIVE_WEATHER_SOURCE = "open-meteo"
 
 
+def _thermostat_poll_columns() -> tuple[Any, ...]:
+    """The heating_status columns a ThermostatPoll is built from."""
+    hs = heating_status_table
+    return (
+        hs.c.polled_at,
+        hs.c.current_temp,
+        hs.c.target_temp,
+        hs.c.mode,
+        hs.c.state,
+        hs.c.boost_active,
+        hs.c.online,
+    )
+
+
+def _thermostat_poll_of(row: Any) -> ThermostatPoll:
+    return ThermostatPoll(
+        polled_at=row.polled_at,
+        current_temp=row.current_temp,
+        target_temp=row.target_temp,
+        mode=row.mode,
+        state=row.state,
+        boost_active=row.boost_active,
+        online=row.online,
+    )
+
+
 def _is_missing_table_error(error: Exception) -> bool:
     # hive-app owns weather_observation/weather_forecast and creates them
     # via its own Schema Sync -- if hive-app has never run, these tables
@@ -825,27 +851,10 @@ class MariaDBClient(MariaDBClientBase):  # pylint: disable=too-many-public-metho
         missing hive-app table reads as no polls."""
         hs = heating_status_table
         rows = self._read_heating_status(
-            hs.c.polled_at,
-            hs.c.current_temp,
-            hs.c.target_temp,
-            hs.c.mode,
-            hs.c.state,
-            hs.c.boost_active,
-            hs.c.online,
+            *_thermostat_poll_columns(),
             where=(hs.c.polled_at >= start, hs.c.polled_at < end),
         )
-        return [
-            ThermostatPoll(
-                polled_at=row.polled_at,
-                current_temp=row.current_temp,
-                target_temp=row.target_temp,
-                mode=row.mode,
-                state=row.state,
-                boost_active=row.boost_active,
-                online=row.online,
-            )
-            for row in rows
-        ]
+        return [_thermostat_poll_of(row) for row in rows]
 
     def read_no_one_home_periods(
         self, start: datetime, end: datetime
@@ -1100,15 +1109,7 @@ class MariaDBClient(MariaDBClientBase):  # pylint: disable=too-many-public-metho
         hs = heating_status_table
         try:
             with self.session_read_scope() as session:
-                query = session.query(
-                    hs.c.polled_at,
-                    hs.c.current_temp,
-                    hs.c.target_temp,
-                    hs.c.mode,
-                    hs.c.state,
-                    hs.c.boost_active,
-                    hs.c.online,
-                )
+                query = session.query(*_thermostat_poll_columns())
                 if at_or_before is not None:
                     query = query.filter(
                         hs.c.polled_at <= at_or_before.replace(tzinfo=None)
@@ -1118,19 +1119,7 @@ class MariaDBClient(MariaDBClientBase):  # pylint: disable=too-many-public-metho
             if not _is_missing_table_error(error):
                 raise
             return None
-        return (
-            None
-            if row is None
-            else ThermostatPoll(
-                polled_at=row.polled_at,
-                current_temp=row.current_temp,
-                target_temp=row.target_temp,
-                mode=row.mode,
-                state=row.state,
-                boost_active=row.boost_active,
-                online=row.online,
-            )
-        )
+        return None if row is None else _thermostat_poll_of(row)
 
     def read_heating_on_hours(self, start: datetime, end: datetime) -> list[datetime]:
         """The starts (naive UTC) of the hours in [start, end) that contain a
