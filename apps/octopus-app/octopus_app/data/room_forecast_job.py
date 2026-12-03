@@ -9,23 +9,17 @@ from logging import Logger, getLogger
 from common import local_day
 from octopus_app.common.config import ComfortWindows
 from octopus_app.common.logging import APP_LOGGER_NAME, config
-from octopus_app.data import (
-    forecast_inputs,
-    forecast_scenario,
-)
-from octopus_app.data.forecast_inputs import ForecastInputs, Unusable
+from octopus_app.data import forecast_inputs, forecast_scenario
+from octopus_app.data.forecast_inputs import PLAN, ForecastInputs, Unusable
 from octopus_app.data.forecast_scenario import (
     CURRENT,
     DAY_AHEAD,
     LIVE,
     ONE_DAY,
-    PLAN,
     ScenarioForecast,
     Skipped,
 )
-from octopus_app.data.model import (
-    RoomForecastIntervalRecord,
-)
+from octopus_app.data.model import RoomForecastIntervalRecord
 from octopus_app.data.mysql.client import MariaDBClient
 
 logging.config.dictConfig(config)
@@ -55,8 +49,8 @@ class RoomForecastJob:
         self._windows = comfort_windows or ComfortWindows()
 
     def refresh(self, now: datetime | None = None) -> None:
-        """Replaces the live forecasts, current schedule and comfort plan, each on
-        its own inputs: in 2-minute steps from the step containing the newest
+        """Replaces the live forecasts, current schedule and comfort plan, both
+        from one Forecast Inputs snapshot: in 2-minute steps from the step containing the newest
         reading, to the end of tomorrow's local day, stored every 10 minutes."""
         now = (now or datetime.now(UTC)).astimezone(UTC)
         today = local_day.to_local_date(now)

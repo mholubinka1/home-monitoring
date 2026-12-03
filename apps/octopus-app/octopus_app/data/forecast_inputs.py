@@ -26,6 +26,7 @@ from octopus_app.data.thermostat_poll import ThermostatPoll
 MAX_READING_AGE = timedelta(minutes=30)
 OFF_MODE = "OFF"
 MANUAL_MODE = "MANUAL"
+PLAN = "plan"  # the Plan scenario, as stored
 
 
 class UnitRates:
@@ -136,7 +137,7 @@ def _stored_plan_slots(
     slots = {}
     for offset in range(-2, 2):
         day = today + timedelta(days=offset)
-        stored = mariadb.read_room_forecast_slots("plan", day)
+        stored = mariadb.read_room_forecast_slots(PLAN, day)
         if stored:
             slots[day] = stored[0]
     return slots

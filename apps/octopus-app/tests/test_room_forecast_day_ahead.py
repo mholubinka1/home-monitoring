@@ -7,6 +7,8 @@ London is on GMT in November, so local time is UTC."""
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
+import pytest
+
 from octopus_app.data.mysql import model
 from octopus_app.data.mysql.client import MariaDBClient, weather_forecast_hour_table
 from octopus_app.data.room_forecast_job import RoomForecastJob
@@ -187,3 +189,33 @@ def test_a_run_cut_short_by_a_weather_gap_leaves_the_day_ahead_whole(
         for row in day_ahead_rows(client, "plan")
     ] == before
     assert len(day_ahead_rows(client, "current")) == TEN_MINUTE_ROWS_A_DAY
+
+
+@pytest.mark.parametrize(
+    "mode",
+    ["MANUAL", "OFF"],
+    ids=["away override held", "off"],
+)
+def test_a_hold_in_force_the_evening_before_never_reaches_the_day_ahead(
+    client: MariaDBClient, mode: str
+) -> None:
+    # Given at 22:00 on Tuesday the thermostat is held (MANUAL at the Away
+    # temperature, or OFF), and the programmed schedule asks for 19 C all Wednesday
+    evening = datetime(2026, 11, 17, 22, 0, tzinfo=UTC)
+    seed_reading(
+        client, evening - timedelta(minutes=5), room=18.0, mode=mode, target_temp=7.0
+    )
+    seed_schedule(client, weekly_schedule({"wednesday": 19.0}))
+    seed_weather_forecast(
+        client, first=datetime(2026, 11, 17, 21), last=datetime(2026, 11, 19, 1)
+    )
+
+    # When the hourly run stores tomorrow's day-ahead rows
+    RoomForecastJob(client, REGION, PINNED_WINDOWS).refresh(evening)
+
+    # Then the live current rows follow the hold (no heating), but Wednesday's
+    # current day-ahead rows follow the programmed schedule and heat
+    assert {row.on_minutes for row in live_rows(client, "current")} == {0}
+    day_ahead = day_ahead_rows(client, "current")
+    assert [row.starts_at for row in day_ahead] == every_ten_minutes(18)
+    assert sum(row.on_minutes for row in day_ahead) > 0

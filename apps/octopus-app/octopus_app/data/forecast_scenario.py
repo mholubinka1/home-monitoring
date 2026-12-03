@@ -7,13 +7,12 @@ from datetime import datetime, timedelta
 from common import local_day
 from octopus_app.common.config import ComfortWindows
 from octopus_app.data import heating_intervals, room_forecast
-from octopus_app.data.forecast_inputs import ForecastInputs
+from octopus_app.data.forecast_inputs import PLAN, ForecastInputs
 from octopus_app.data.model import RoomForecastIntervalRecord, RoomForecastSlotRecord
 
 LIVE = "live"
 DAY_AHEAD = "day_ahead"
 CURRENT = "current"
-PLAN = "plan"
 ONE_DAY = timedelta(days=1)
 STORED_MINUTES = 10  # one row per this many minutes
 STORED_SPAN = timedelta(minutes=STORED_MINUTES)

@@ -109,13 +109,14 @@ job's wiring tests stay, and the shared fixtures shrink to what they use.
   Two of three planted mutations were caught. The third (reading stored plan slots from
   today−1 instead of today−2) is equivalent: `plan_slots` returns only windows still open at
   the reading, and windows are shorter than 24 hours.
-- Test move: 92 job tests became 39 (12 in the main job file, 9 first-row, 2 slot-clearing,
-  5 hourly day-ahead, 11 midnight). The other 53 were either deleted as already covered or
+- Test move: 92 job tests became 40 (12 in the main job file, 9 first-row, 2 slot-clearing,
+  6 hourly day-ahead, 11 midnight). The other 52 were either deleted as already covered or
   ported to the Forecast Inputs tests (23 now) and the Forecast Scenario tests (43 now, both
   counts including the tests written in slices 1–3). The ports were checked with planted
   mutations. The emptied
   `test_room_forecast_job_slots.py` is deleted; its first-row test moved to the first-row
-  file.
+  file. The hourly hold day-ahead test was kept as wiring after review: without it, no
+  hourly test could tell the stored day-ahead rows from the live line.
 - Fixtures: no helper in `room_forecast_fixtures.py` became unused. Each one is still
   needed by a remaining DB test, so the module already holds only what those tests use.
   The dead imports were removed from the test files.
