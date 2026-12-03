@@ -907,3 +907,34 @@ def test_with_a_delay_the_plan_switches_on_that_much_earlier_and_is_still_warm_a
     assert by_start[datetime(2026, 11, 17, 6, 30)].room_temp == pytest.approx(
         19.0, abs=0.01
     )
+
+
+def test_a_window_opened_two_days_ago_keeps_its_stored_start_just_after_midnight() -> (
+    None
+):
+    # Given Friday's window runs 23:56 to 23:54 on Saturday, nearly a day, its slot
+    # is stored from 23:40, and it is 00:05 on Sunday with Saturday's 23:58
+    # reading, so the forecast starts in Saturday's 23:00 hour, inside that window
+    friday = date(2026, 11, 20)
+    windows = ComfortWindows.model_validate(
+        {"friday": {"start": "23:56", "end": "23:54"}}
+    )
+    stored = _stored_plan_slot(
+        friday, datetime(2026, 11, 20, 23, 40), datetime(2026, 11, 21, 23, 54)
+    )
+    inputs = snapshot(
+        end=datetime(2026, 11, 24),
+        reading=datetime(2026, 11, 21, 23, 58),
+        now=datetime(2026, 11, 22, 0, 5),
+        comfort_target=17.0,
+        day_ahead_day=(datetime(2026, 11, 23), datetime(2026, 11, 24)),
+        stored_plan_slots={friday: stored},
+    )
+
+    result = _forecast(forecast_scenario.plan(inputs, windows))
+
+    # Then the plan still names Friday's window, two days before today, and keeps
+    # its stored 23:40 start, which is why the snapshot holds today-2's slot
+    assert _slots_of(result, friday) == [
+        (datetime(2026, 11, 20, 23, 40), datetime(2026, 11, 21, 23, 54), 17.0)
+    ]

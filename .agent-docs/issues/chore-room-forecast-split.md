@@ -107,11 +107,17 @@ job's wiring tests stay, and the shared fixtures shrink to what they use.
 - Proof: 800 generated cases on `git archive` trees of the base and the new code, each in its
   own process: 0 mismatches. Line and branch coverage of the three changed modules: 100%.
   Two of three planted mutations were caught. The third (reading stored plan slots from
-  today−1 instead of today−2) is equivalent: `plan_slots` returns only windows still open at
-  the reading, and windows are shorter than 24 hours.
+  today−1 instead of today−2) was missed, and it is not equivalent, as Copilot found on the
+  PR. `plan_slots` names every window still open in the forecast's first hour. So a window
+  of nearly a day (for example Friday 23:56 to 23:54) can still be open in Saturday's
+  23:00 hour at a run just after midnight on Sunday, and only the today−2 read keeps its
+  stored start. The generated cases never used such a window. The code reads today−2, and
+  two in-repo tests now cover it. `test_the_snapshot_holds_the_stored_plan_slots_from_two_days_ago_to_tomorrow`
+  fails under that mutation. `test_a_window_opened_two_days_ago_keeps_its_stored_start_just_after_midnight`
+  shows that the plan uses the stored slot.
 - Test move: 92 job tests became 40 (12 in the main job file, 9 first-row, 2 slot-clearing,
   6 hourly day-ahead, 11 midnight). The other 52 were either deleted as already covered or
-  ported to the Forecast Inputs tests (23 now) and the Forecast Scenario tests (43 now, both
+  ported to the Forecast Inputs tests (23 now) and the Forecast Scenario tests (44 now, both
   counts including the tests written in slices 1–3). The ports were checked with planted
   mutations. The emptied
   `test_room_forecast_job_slots.py` is deleted; its first-row test moved to the first-row
