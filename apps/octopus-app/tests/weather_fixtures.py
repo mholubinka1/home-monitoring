@@ -5,7 +5,7 @@ import responses
 from octopus_app.data.model import HeatingForecastRecord, HeatingModelRecord
 from octopus_app.data.mysql.client import MariaDBClient
 
-GRAPHQL_ENDPOINT = "https://api.octopus.energy/v1/graphql/"
+GRAPHQL_ENDPOINT = "https://api.oegb-kraken.energy/v1/graphql/"
 
 
 def mock_billing_period(start: str, end: str, is_fixed: bool = True) -> None:

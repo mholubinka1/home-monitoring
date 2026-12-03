@@ -7,9 +7,9 @@ from octopus_app.common.exceptions import APIError
 from octopus_app.data.octopus.api import OctopusEnergyAPIClient
 from octopus_app.data.octopus.model import Electricity
 
-ACCOUNT_ENDPOINT = "https://api.octopus.energy/v1/accounts/A-1234ABCD"
+ACCOUNT_ENDPOINT = "https://api.oegb-kraken.energy/v1/accounts/A-1234ABCD"
 GRID_SUPPLY_POINTS_ENDPOINT = (
-    "https://api.octopus.energy/v1/industry/grid-supply-points"
+    "https://api.oegb-kraken.energy/v1/industry/grid-supply-points"
 )
 
 VALID_ACCOUNT_RESPONSE = {

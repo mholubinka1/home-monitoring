@@ -9,6 +9,7 @@ from octopus_app.common.decorator import retry
 from octopus_app.common.exceptions import APIError
 from octopus_app.common.http import raise_for_http_error
 from octopus_app.data.octopus.model import BillingPeriod
+from octopus_app.data.octopus.transport import OCTOPUS_API_ROOT
 
 REQUEST_TIMEOUT_SECONDS = 30
 
@@ -67,7 +68,7 @@ query billingOptions($accountNumber: String!) {
 
 
 class KrakenTransport:
-    base_url: str = "https://api.octopus.energy/v1/graphql/"
+    base_url: str = OCTOPUS_API_ROOT + "graphql/"
 
     @retry()
     def post(

@@ -12,11 +12,11 @@ from octopus_app.data.octopus.api import OctopusEnergyAPIClient
 PRODUCT_CODE = "AGILE-24-10-01"
 TARIFF_CODE = "E-1R-AGILE-24-10-01-H"
 UNIT_RATES_ENDPOINT = (
-    f"https://api.octopus.energy/v1/products/{PRODUCT_CODE}/electricity-tariffs/"
+    f"https://api.oegb-kraken.energy/v1/products/{PRODUCT_CODE}/electricity-tariffs/"
     f"{TARIFF_CODE}/standard-unit-rates/"
 )
 STANDING_CHARGES_ENDPOINT = (
-    f"https://api.octopus.energy/v1/products/{PRODUCT_CODE}/electricity-tariffs/"
+    f"https://api.oegb-kraken.energy/v1/products/{PRODUCT_CODE}/electricity-tariffs/"
     f"{TARIFF_CODE}/standing-charges/"
 )
 

@@ -9,7 +9,7 @@ from octopus_app.common.config import OctopusAPISettings
 from octopus_app.common.exceptions import APIError
 from octopus_app.data.octopus.transport import OctopusTransport
 
-ENDPOINT = "https://api.octopus.energy/v1/widgets/"
+ENDPOINT = "https://api.oegb-kraken.energy/v1/widgets/"
 
 
 class _WidgetResponse(BaseModel):

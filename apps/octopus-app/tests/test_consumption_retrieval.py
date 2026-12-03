@@ -11,7 +11,7 @@ from octopus_app.data.octopus.api import OctopusEnergyAPIClient
 from octopus_app.data.octopus.model import Agreement, Electricity, Meter
 
 CONSUMPTION_ENDPOINT = (
-    "https://api.octopus.energy/v1/electricity-meter-points/"
+    "https://api.oegb-kraken.energy/v1/electricity-meter-points/"
     "1234567890123/meters/00A1234567/consumption/"
 )
 
