@@ -10,7 +10,7 @@ So one Tick, at :05, :15, :25 and so on each hour, now decides what runs. Each j
 
 ## Considered Options
 
-- **Short jobs inline in the Tick, long ones on the worker.** This was the architecture review's version. Nothing is long on the Pi (the heating chain takes ~7 s, pricing ~40 s, the daily chain ~1 min), and a dependant of a worker job would have waited a whole Tick.
+- **Short jobs inline in the Tick, long ones on the worker.** This was the architecture review's version. Nothing is long on the Pi (the heating chain takes ~7 s, pricing ~40 s, the daily chain ~1 min), and a dependent of a worker job would have waited a whole Tick.
 - **Remember successes in memory.** A restart would forget them and run everything again at the first Tick, including the daily chain. Reading `job_run` costs one indexed lookup per job per Tick.
 - **Cap the retries for each Due Time.** It is gentler on a dead API, but it needs a failure count. At most six attempts an hour is acceptable, and recovery comes within 10 minutes of an outage ending.
 - **Fix only the agile → cost order and pin the hourly jobs with `.at(":05")`.** Less code, but the order would stay spread across `main.py`.
@@ -19,5 +19,5 @@ So one Tick, at :05, :15, :25 and so on each hour, now decides what runs. Each j
 
 - Supersedes ADR-0007 for octopus-app. hive-app keeps per-job threads until its own Tick (architecture step 7).
 - `consumption_refresh` and the daily `consumption_backfill` can no longer overlap, so the cursor race that [ADR-0011](0011-periodic-consumption-backfill-full-window-reuse.md) accepted is gone.
-- `job_run` gets one `failure` row per attempt and one `skipped` row per dependant per Tick during an outage.
+- `job_run` gets one `failure` row per attempt and one `skipped` row per dependent per Tick during an outage.
 - Startup keeps only the Startup Backfill and the yearly-comparison backfill. The other startup syncs are gone, because the first Tick catches up whatever is due.

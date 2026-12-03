@@ -1,3 +1,5 @@
+from datetime import UTC, datetime
+
 from common.mariadb.client import MariaDBClientBase
 from common.mariadb.model import job_run
 
@@ -53,3 +55,35 @@ def test_record_job_run_persists_a_failure_outcome_with_its_error_message(
     assert len(runs) == 1
     assert runs[0].status == "failure"
     assert runs[0].error_message == "API timeout"
+
+
+def test_latest_successes_gives_each_named_jobs_newest_success_and_omits_jobs_without_one(
+    mariadb_client: MariaDBClientBase,
+) -> None:
+    mariadb_client.record_job_run(
+        "pricing_refresh", "success", ran_at=datetime(2026, 12, 3, 18, 5, tzinfo=UTC)
+    )
+    mariadb_client.record_job_run(
+        "pricing_refresh", "success", ran_at=datetime(2026, 12, 3, 19, 5, tzinfo=UTC)
+    )
+    mariadb_client.record_job_run(
+        "pricing_refresh",
+        "failure",
+        error="boom",
+        ran_at=datetime(2026, 12, 3, 19, 15, tzinfo=UTC),
+    )
+    mariadb_client.record_job_run(
+        "cost_forecast_refresh",
+        "failure",
+        error="boom",
+        ran_at=datetime(2026, 12, 3, 19, 5, tzinfo=UTC),
+    )
+    mariadb_client.record_job_run(
+        "consumption_refresh",
+        "success",
+        ran_at=datetime(2026, 12, 3, 19, 5, tzinfo=UTC),
+    )
+
+    assert mariadb_client.latest_successes(
+        ["pricing_refresh", "cost_forecast_refresh", "agile_forecast_refresh"]
+    ) == {"pricing_refresh": datetime(2026, 12, 3, 19, 5, tzinfo=UTC)}

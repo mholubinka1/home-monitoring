@@ -25,15 +25,15 @@ no dependants yet and no loop. It is tested through `tick(now)` against the test
 
 ### Acceptance criteria
 
-- [ ] Given an hourly step that last succeeded at 18:05, when tick(19:05), then it runs and job_run has a success stamped 19:05.
-- [ ] Given an hourly step that succeeded at 19:05, when tick(19:15), then it does not run.
-- [ ] Given an hourly step that failed at 19:05, when tick(19:15), then it runs again.
-- [ ] Given a daily_at(04:00) step that succeeded at 04:05, when tick(04:25) (a restart), then it does not run; given no success since 04:00, it runs.
-- [ ] Given every_hours(4) steps, when tick(08:05 local), then they run, and at 09:05 they don't.
-- [ ] Given an every_tick step returning NOTHING_TO_DO, when tick, then it runs and no row is recorded.
-- [ ] Given steps A, B, C all due, when tick, then they run in list order.
-- [ ] Given an hourly step on 25 Oct 2026, when ticks at 01:05 BST and 01:05 GMT, then it runs at both; on 29 Mar 2026, ticks at 00:05 and 02:05 local each run it once.
-- [ ] Given job names with and without successes in job_run, when latest_successes is read, then it returns the newest success per name and omits the rest.
+- [x] Given an hourly step that last succeeded at 18:05, when tick(19:05), then it runs and job_run has a success stamped 19:05.
+- [x] Given an hourly step that succeeded at 19:05, when tick(19:15), then it does not run.
+- [x] Given an hourly step that failed at 19:05, when tick(19:15), then it runs again.
+- [x] Given a daily_at(04:00) step that succeeded at 04:05, when tick(04:25) (a restart), then it does not run; given no success since 04:00, it runs.
+- [x] Given every_hours(4) steps, when tick(08:05 local), then they run, and at 09:05 they don't.
+- [x] Given an every_tick step returning NOTHING_TO_DO, when tick, then it runs and no row is recorded.
+- [x] Given steps A, B, C all due, when tick, then they run in list order.
+- [x] Given an hourly step on 25 Oct 2026, when ticks at 01:05 BST and 01:05 GMT, then it runs at both; on 29 Mar 2026, ticks at 00:05 and 02:05 local each run it once.
+- [x] Given job names with and without successes in job_run, when latest_successes is read, then it returns the newest success per name and omits the rest.
 
 ---
 
