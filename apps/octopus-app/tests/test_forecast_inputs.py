@@ -4,6 +4,7 @@ instant, or the reason it cannot start.
 London is on GMT in November, so local time is UTC."""
 
 from collections.abc import Callable
+from dataclasses import replace
 from datetime import date, datetime, timedelta
 from typing import Any
 
@@ -18,6 +19,8 @@ from .room_forecast_fixtures import (  # noqa: F401  # pylint: disable=unused-im
     NOW,
     REGION,
     seed_comfort,
+    seed_gas_rate,
+    seed_measured_intervals,
     seed_plan_inputs,
     seed_reading,
     seed_schedule,
@@ -188,3 +191,140 @@ def test_the_snapshot_holds_the_stored_plan_slots_from_two_days_ago_to_tomorrow(
     assert held == {
         day: stored[day] for day in sorted(stored) if day >= date(2026, 11, 15)
     }
+
+
+# Ported from the job's DB tests: the rules now live in Forecast Inputs.
+
+
+def test_a_reading_exactly_30_minutes_old_is_fresh(client: MariaDBClient) -> None:
+    # Given the newest reading is exactly 30 minutes old, at 13:40
+    seed_reading(client, NOW - timedelta(minutes=30), room=18.0)
+    seed_schedule(client, weekly_schedule())
+    seed_weather_forecast(client, first=datetime(2026, 11, 17, 13), last=END)
+
+    # Then it counts as fresh: the forecast starts from it, in the 13:00 hour
+    inputs = _snapshot(client)
+    assert inputs.start.at == datetime(2026, 11, 17, 13, 40)
+    assert inputs.hours[0] == datetime(2026, 11, 17, 13)
+
+
+def test_an_unusable_newest_model_is_not_replaced_by_an_older_usable_one(
+    client: MariaDBClient,
+) -> None:
+    # Given a usable model (the `client` fixture), then a newer unusable one
+    _seed_usable(client)
+    client.write_thermal_model(
+        replace(
+            usable_model(),
+            fitted_at=NOW - timedelta(hours=1),
+            usable=False,
+            unusable_reason="too few heating steps",
+        )
+    )
+
+    assert _as_at(client) == Unusable("no usable thermal model")
+
+
+@pytest.mark.parametrize(
+    ("seed_row", "target"),
+    [
+        # A row from before the stepped rule is rounded up to a half degree
+        (lambda client: seed_comfort(client, date(2026, 11, 17), 19.3), 19.5),
+        # A value raised by a Held Boost is held one step up
+        (
+            lambda client: seed_comfort(
+                client,
+                date(2026, 11, 17),
+                19.0,
+                raised_at=datetime(2026, 11, 17, 13, 30),
+                quiet_count=0,
+            ),
+            19.5,
+        ),
+        # A value under the stepped rule is held as it is
+        (
+            lambda client: seed_comfort(
+                client, date(2026, 11, 17), 19.5, quiet_count=1
+            ),
+            19.5,
+        ),
+        # A day with no comfort temperature takes the newest earlier one
+        (
+            lambda client: (
+                seed_comfort(client, date(2026, 11, 16), 19.0),
+                seed_comfort(client, date(2026, 11, 17), None),
+            ),
+            19.0,
+        ),
+    ],
+    ids=["rounded up", "raised", "stepped", "newest earlier"],
+)
+def test_the_comfort_target_is_the_value_in_force_at_the_end_of_the_day(
+    client: MariaDBClient,
+    seed_row: Callable[[MariaDBClient], Any],
+    target: float,
+) -> None:
+    _seed_usable(client)
+    seed_row(client)
+
+    comfort_target = _snapshot(client).comfort_target
+
+    assert callable(comfort_target)
+    assert comfort_target(date(2026, 11, 17)) == target
+    assert comfort_target(date(2026, 11, 18)) == target
+
+
+def test_the_boiler_kw_is_learned_from_the_measured_half_hours(
+    client: MariaDBClient,
+) -> None:
+    # Given the boiler has been measured at 6 kW over the last month
+    _seed_usable(client)
+    seed_measured_intervals(client, count=10, kw=6.0)
+
+    assert _snapshot(client).boiler_kw == pytest.approx(6.0)
+
+
+def test_with_no_measured_half_hours_the_boiler_kw_is_the_default_12(
+    client: MariaDBClient,
+) -> None:
+    _seed_usable(client)
+
+    assert _snapshot(client).boiler_kw == pytest.approx(12.0)
+
+
+def test_with_no_comfort_row_before_today_a_window_opened_yesterday_takes_todays(
+    client: MariaDBClient,
+) -> None:
+    # Given only today's comfort temperature (16.5 C), as on a new install
+    _seed_usable(client)
+    seed_comfort(client, date(2026, 11, 17), 16.5, quiet_count=0)
+
+    target = _snapshot(client).comfort_target
+
+    # Then a window opened yesterday takes today's 16.5, not the 16 C floor
+    assert callable(target)
+    assert target(date(2026, 11, 16)) == 16.5
+
+
+def test_the_gas_unit_rate_is_read_once_per_hour(
+    client: MariaDBClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Given gas at 6 p per kWh, and every read of it counted
+    _seed_usable(client)
+    seed_gas_rate(client, unit_rate_p=6.0)
+    asked: list[datetime] = []
+    read_rate = client.read_gas_unit_rate
+
+    def counting_read(region: str, as_of: datetime) -> float | None:
+        asked.append(as_of)
+        return read_rate(region, as_of)
+
+    monkeypatch.setattr(client, "read_gas_unit_rate", counting_read)
+    inputs = _snapshot(client)
+
+    # When the rate is asked for twice for every hour
+    rates = [inputs.unit_rates.at(hour) for hour in inputs.hours * 2]
+
+    # Then each hour is read once, 14:00 today to 23:00 tomorrow: 34 hours
+    assert set(rates) == {6.0}
+    assert len(asked) == len(set(asked)) == 34

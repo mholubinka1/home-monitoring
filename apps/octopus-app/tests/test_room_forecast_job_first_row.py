@@ -240,3 +240,22 @@ def test_a_preheat_that_began_before_the_reading_is_searched_from_the_reading(
     ]
     assert heated
     assert min(heated) >= datetime(2026, 11, 17, 5, 50)
+
+
+def test_a_reading_inside_an_hour_starts_the_rows_at_that_hours_first_row(
+    client: MariaDBClient,
+) -> None:
+    # Given a reading of 16 C at 05:05, inside the 05:04 step
+    seed_reading(client, datetime(2026, 11, 17, 5, 5, tzinfo=UTC), room=16.0)
+    seed_schedule(client, tuesday_slot_schedule())
+    _seed_weather(client, 5)
+
+    # When the job runs at 05:10
+    RoomForecastJob(client, REGION, PINNED_WINDOWS).refresh(
+        datetime(2026, 11, 17, 5, 10, tzinfo=UTC)
+    )
+
+    # Then the first row is 05:00, holding the reading
+    first = live_rows(client, "current")[0]
+    assert first.starts_at == datetime(2026, 11, 17, 5, 0)
+    assert first.room_temp == pytest.approx(16.0)

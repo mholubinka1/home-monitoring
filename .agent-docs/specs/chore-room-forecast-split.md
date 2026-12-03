@@ -128,11 +128,16 @@ Every stored room forecast row and slot stays exactly as it is today.
      the four Unusable reasons, the hold from mode and boost, the comfort target, and the
      stored slot days.
   3. `RoomForecastJob.refresh` and `refresh_day_ahead`, existing DB tests. Once the rules move,
-     this seam keeps only wiring.
+     this seam keeps the wiring, plus the end-to-end tests whose rule spans both modules.
 - The rewiring happens with all 92 existing job tests untouched and green. After that, each old
-  job test whose rule has a scenario or inputs test is deleted. The list of deletions, each
-  mapped to its replacement, is agreed with the user before anything is deleted. About 15 job
-  wiring tests stay. `room_forecast_fixtures.py` shrinks to what the remaining DB tests use.
+  job test whose rule lives in one module is ported to that module's tests and deleted, and the
+  11 already covered by new tests are deleted. The list of deletions, each mapped to its
+  replacement, is agreed with the user before anything is deleted.
+- Job tests that check a path through both modules stay as job tests (agreed 2026-12-03). They
+  include the clock-change horizon, the weather radiation pairing, recorded demand, and the
+  first row after a reading. Porting them to one seam would mean rebuilding Forecast Inputs'
+  weather and local-time logic inside the test builder. About 40 job tests stay in all.
+  `room_forecast_fixtures.py` shrinks to what the remaining DB tests use.
 - Behaviour-neutral proof, as in step 3:
   - A script runs `git archive` of the base and the new tree into the scratchpad, each in its
     own process, over generated scenarios. These include held MANUAL, OFF, an unreadable

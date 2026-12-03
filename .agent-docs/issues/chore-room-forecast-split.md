@@ -99,7 +99,25 @@ job's wiring tests stay, and the shared fixtures shrink to what they use.
 
 ### Acceptance criteria
 
-- [ ] Given the base and new trees, when the old-vs-new script runs on generated scenarios (including a reading just before midnight), then every row and slot matches, the cases reach each changed branch, and a planted mutation is caught.
-- [ ] Given the agreed deletion map, when old job tests are removed, then each removed rule has a scenario or inputs test, about 15 wiring tests remain, the fixtures shrink, and the suite is green.
+- [x] Given the base and new trees, when the old-vs-new script runs on generated scenarios (including a reading just before midnight), then every row and slot matches, the cases reach each changed branch, and a planted mutation is caught.
+- [x] Given the agreed deletion map, when old job tests are removed, then each removed rule has a scenario or inputs test, about 40 job tests remain (wiring plus the end-to-end tests spanning both modules), the fixtures shrink, and the suite is green.
+
+### Outcome
+
+- Proof: 800 generated cases on `git archive` trees of the base and the new code, each in its
+  own process: 0 mismatches. Line and branch coverage of the three changed modules: 100%.
+  Two of three planted mutations were caught. The third (reading stored plan slots from
+  today−1 instead of today−2) is equivalent: `plan_slots` returns only windows still open at
+  the reading, and windows are shorter than 24 hours.
+- Test move: 92 job tests became 39 (12 in the main job file, 9 first-row, 2 slot-clearing,
+  5 hourly day-ahead, 11 midnight). The other 53 were either deleted as already covered or
+  ported to the Forecast Inputs tests (23 now) and the Forecast Scenario tests (43 now, both
+  counts including the tests written in slices 1–3). The ports were checked with planted
+  mutations. The emptied
+  `test_room_forecast_job_slots.py` is deleted; its first-row test moved to the first-row
+  file.
+- Fixtures: no helper in `room_forecast_fixtures.py` became unused. Each one is still
+  needed by a remaining DB test, so the module already holds only what those tests use.
+  The dead imports were removed from the test files.
 
 ---
