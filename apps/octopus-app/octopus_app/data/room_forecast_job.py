@@ -3,7 +3,7 @@ tomorrow in 2-minute steps and stores the forecast every 10 minutes (ADR-0035,
 ADR-0036)."""
 
 import logging.config
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, date, datetime
 from logging import Logger, getLogger
 
 from common import local_day
@@ -14,7 +14,15 @@ from octopus_app.data import (
     forecast_scenario,
 )
 from octopus_app.data.forecast_inputs import ForecastInputs, Unusable
-from octopus_app.data.forecast_scenario import ScenarioForecast, Skipped
+from octopus_app.data.forecast_scenario import (
+    CURRENT,
+    DAY_AHEAD,
+    LIVE,
+    ONE_DAY,
+    PLAN,
+    ScenarioForecast,
+    Skipped,
+)
 from octopus_app.data.model import (
     RoomForecastIntervalRecord,
 )
@@ -22,12 +30,6 @@ from octopus_app.data.mysql.client import MariaDBClient
 
 logging.config.dictConfig(config)
 logger: Logger = getLogger(APP_LOGGER_NAME)
-
-LIVE = "live"
-DAY_AHEAD = "day_ahead"
-ONE_DAY = timedelta(days=1)
-CURRENT = "current"
-PLAN = "plan"
 
 
 class DayAheadNotCalculated(RuntimeError):
