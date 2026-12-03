@@ -9,7 +9,8 @@ from typing import Literal, NamedTuple
 
 from common import local_day
 from octopus_app.data.heating_intervals import POLL_MINUTES
-from octopus_app.data.model import ComfortDayRecord, ThermostatPoll
+from octopus_app.data.model import ComfortDayRecord
+from octopus_app.data.thermostat_poll import ThermostatPoll
 
 COUNTED_HOURS_WINDOW_DAYS = 365
 BOOST_GAP = timedelta(minutes=10)
@@ -35,22 +36,6 @@ class Tail(NamedTuple):
     closes: datetime
     comfort_temp: float
     raised_at: datetime | None
-
-
-def _reachable(poll: ThermostatPoll) -> bool:
-    """Whether Hive could reach the thermostat for the poll: an offline poll
-    repeats stale values, so it is never evidence. NULL (older rows) is online."""
-    return poll.online is not False
-
-
-def _holds(poll: ThermostatPoll, comfort_temp: float) -> bool:
-    """Whether the poll shows Hive holding the comfort temperature, in half
-    degrees, with the thermostat reachable."""
-    return (
-        _reachable(poll)
-        and poll.target_temp is not None
-        and round(poll.target_temp * 2) == round(comfort_temp * 2)
-    )
 
 
 def _within(at: datetime, periods: Iterable[Period]) -> bool:
@@ -86,7 +71,7 @@ def _held_before(
     degrees) and the boost started with the room no more than the margin below
     it, however warm: a boost at the comfort temperature says it is too cold."""
     return (
-        _holds(previous, comfort_temp)
+        previous.holds(comfort_temp)
         and boost.current_temp is not None
         and boost.current_temp >= comfort_temp - HELD_MARGIN
     )
@@ -140,12 +125,11 @@ def is_quiet_day(
         return False
     in_window = [poll for poll in polls if opens <= poll.polled_at < closes]
     held_minutes = POLL_MINUTES * sum(
-        _holds(poll, comfort_temp) and not _within(poll.polled_at, no_one_home)
+        poll.holds(comfort_temp) and not _within(poll.polled_at, no_one_home)
         for poll in in_window
     )
     return held_minutes >= QUIET_MINUTES and any(
-        _reachable(poll) and (poll.state == "ON" or poll.boost_active)
-        for poll in in_window
+        poll.is_evidence and poll.heating_on for poll in in_window
     )
 
 
@@ -242,7 +226,7 @@ def minutes_below(  # pylint: disable=too-many-arguments,too-many-positional-arg
         return value + (COMFORT_STEP if raised_from and at >= raised_from else 0)
 
     return POLL_MINUTES * sum(
-        _reachable(poll)
+        poll.is_evidence
         and poll.current_temp is not None
         and poll.current_temp < in_force(poll.polled_at) - HELD_MARGIN
         and local_day.to_local_hour(poll.polled_at) in counted

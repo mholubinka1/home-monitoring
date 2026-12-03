@@ -8,6 +8,7 @@ from datetime import UTC, date, datetime, timedelta
 from statistics import median
 
 from common import local_day
+from octopus_app.data.thermostat_poll import ThermostatPoll
 
 INTERVAL_MINUTES = 30
 INTERVAL = timedelta(minutes=INTERVAL_MINUTES)
@@ -28,13 +29,6 @@ MAX_GAP_IN_RUN = timedelta(minutes=5)  # longest gap between ON polls in one run
 # seen from its first ON poll.
 RUN_LOOKBACK = WARM_UP + MAX_GAP_IN_RUN
 
-Poll = tuple[datetime, str | None, bool | None]
-
-
-def poll_is_on(state: str | None, boost_active: bool | None) -> bool:
-    """A poll is "on" when the thermostat calls for heat or boost is active."""
-    return state == "ON" or bool(boost_active)
-
 
 def interval_start_of(moment: datetime) -> datetime:
     """The start of the half-hour holding a moment (naive UTC)."""
@@ -52,7 +46,9 @@ class BoilerPower:
 DEFAULT_POWER = BoilerPower(DEFAULT_BOILER_KW, DEFAULT_BOILER_KW)
 
 
-def heating_on_minutes(polls: list[Poll]) -> dict[datetime, tuple[int, int, int]]:
+def heating_on_minutes(
+    polls: list[ThermostatPoll],
+) -> dict[datetime, tuple[int, int, int]]:
     """Per half-hour start, (poll count, minutes the heating was on, early on
     minutes), for half-hours with enough polls. Early minutes are those of ON polls
     under 20 minutes after their Heating Run's first ON poll; a run carries across
@@ -63,10 +59,11 @@ def heating_on_minutes(polls: list[Poll]) -> dict[datetime, tuple[int, int, int]
     early: dict[datetime, int] = defaultdict(int)
     run_start: datetime | None = None
     last_on: datetime | None = None
-    for polled_at, state, boost_active in sorted(polls, key=lambda poll: poll[0]):
+    for poll in sorted(polls, key=lambda poll: poll.polled_at):
+        polled_at = poll.polled_at
         start = interval_start_of(polled_at)
         counts[start] += 1
-        if not poll_is_on(state, boost_active):
+        if not poll.heating_on:
             continue
         if run_start is None or last_on is None or polled_at - last_on > MAX_GAP_IN_RUN:
             run_start = polled_at
