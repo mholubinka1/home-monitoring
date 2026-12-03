@@ -46,7 +46,6 @@ from octopus_app.data.model import (
     StoredHeatingModel,
     StoredThermalModel,
     ThermalModelRecord,
-    ThermostatPoll,
     as_energy_char,
     energy_from_char,
 )
@@ -59,6 +58,7 @@ from octopus_app.data.octopus.model import (
     Product,
     Rate,
 )
+from octopus_app.data.thermostat_poll import ThermostatPoll
 
 if TYPE_CHECKING:
     from _typeshed import DataclassInstance
@@ -859,6 +859,7 @@ class MariaDBClient(MariaDBClientBase):  # pylint: disable=too-many-public-metho
             hs.c.polled_at,
             hs.c.current_temp,
             hs.c.target_temp,
+            hs.c.mode,
             hs.c.state,
             hs.c.boost_active,
             hs.c.online,
@@ -866,12 +867,13 @@ class MariaDBClient(MariaDBClientBase):  # pylint: disable=too-many-public-metho
         )
         return [
             ThermostatPoll(
-                row.polled_at,
-                row.current_temp,
-                row.target_temp,
-                row.state,
-                row.boost_active,
-                row.online,
+                polled_at=row.polled_at,
+                current_temp=row.current_temp,
+                target_temp=row.target_temp,
+                mode=row.mode,
+                state=row.state,
+                boost_active=row.boost_active,
+                online=row.online,
             )
             for row in rows
         ]

@@ -292,6 +292,18 @@ The configured hours the Comfort Plan keeps comfortable, set per weekday; an end
 hive-app's poll of the Hive thermostat via the community `apyhiveapi` library (no official Hive API exists), storing current and target temperature, mode, state, boost and the now/next/later schedule every 120 seconds. `state` is thermostat demand (current below target), not boiler firing; the nullable `working` flag is the thermostat's own report and is unverified.
 _Avoid_: thermostat status, Hive state
 
+**Thermostat Poll**:
+One stored Heating Status row as octopus-app reads it: room and target temperature, mode, state, boost and Hive Online, never the schedule.
+_Avoid_: heating poll, comfort poll, status tuple
+
+**Heating On**:
+A Thermostat Poll whose state is ON or whose boost is active, offline polls included. Heating Intervals and the thermal model count it alone; the comfort rules count it only on an Evidence Poll.
+_Avoid_: boiler firing (state is thermostat demand), heat on demand
+
+**Evidence Poll**:
+A Thermostat Poll whose Hive Online is not false (older rows with none count). An offline poll repeats stale values, so the comfort rules never count it.
+_Avoid_: reachable poll (Heating Unreachable also counts mode OFF)
+
 **Weekly Schedule**:
 Hive's full seven-day heating schedule as programmed, stored by hive-app one row each time it changes. The schedule stored with each Heating Status poll is only the now, next and later slots. Both apps read and write it through `common.weekly_schedule`, which holds its midnight and clock-change rules.
 
@@ -364,6 +376,10 @@ _Avoid_: connected, available
 **Heating Unreachable**:
 A spell of stored polls in which Hive reports the heating product offline or in mode OFF, so the Comfort Schedule can't take effect. Once it lasts 30 minutes, with the Comfort Schedule on, hive-app sends one ntfy alert, and one notice when it ends.
 _Avoid_: heating down, Hive outage (that is Hive data lost)
+
+**Hands Off**:
+The live Heating Status with a boost running or mode OFF, which hive-app's presence control never overrides. Unlike Heating Unreachable, it counts a boost and not an offline thermostat.
+_Avoid_: leave alone, reachable
 
 **Sent Week**:
 A Comfort Schedule week posted to Hive and not yet seen by a later poll. It is resent at every poll while Hive is online, becomes applied when a poll reads that exact week, and is marked not verified (once) after 15 minutes without it.
