@@ -12,14 +12,11 @@ from octopus_app.common.logging import APP_LOGGER_NAME, config
 from octopus_app.data import (
     forecast_inputs,
     forecast_scenario,
-    heating_intervals,
-    room_forecast,
 )
 from octopus_app.data.forecast_inputs import ForecastInputs, Unusable
 from octopus_app.data.forecast_scenario import ScenarioForecast, Skipped
 from octopus_app.data.model import (
     RoomForecastIntervalRecord,
-    RoomForecastSlotRecord,
 )
 from octopus_app.data.mysql.client import MariaDBClient
 
@@ -31,8 +28,6 @@ DAY_AHEAD = "day_ahead"
 ONE_DAY = timedelta(days=1)
 CURRENT = "current"
 PLAN = "plan"
-STORED_MINUTES = 10  # one row per this many minutes
-STORED_SPAN = timedelta(minutes=STORED_MINUTES)
 
 
 class DayAheadNotCalculated(RuntimeError):
@@ -71,8 +66,10 @@ class RoomForecastJob:
         if isinstance(inputs, Unusable):
             logger.info(f"Room forecast: {inputs.reason}, nothing stored.")
             return
-        self._store_current(inputs)
-        self._store_plan(inputs)
+        self._store_scenario(CURRENT, inputs, forecast_scenario.current(inputs))
+        self._store_scenario(
+            PLAN, inputs, forecast_scenario.plan(inputs, self._windows)
+        )
 
     def refresh_day_ahead(self, now: datetime | None = None) -> bool:
         """Calculates the local day's Day-Ahead Forecast as at that day's midnight,
@@ -108,7 +105,9 @@ class RoomForecastJob:
                 CURRENT, inputs, forecast_scenario.current(inputs)
             )
         if PLAN in missing:
-            self._calculate_plan_day_ahead(inputs)
+            self._calculate_day_ahead(
+                PLAN, inputs, forecast_scenario.plan(inputs, self._windows)
+            )
         still_missing = self._scenarios_without_midnight_rows(midnight, end)
         if still_missing:
             raise DayAheadNotCalculated(today, still_missing)
@@ -130,31 +129,6 @@ class RoomForecastJob:
             return
         self._store_day_ahead(scenario, inputs, result.day_ahead)
 
-    def _calculate_plan_day_ahead(self, inputs: ForecastInputs) -> None:
-        target = inputs.comfort_target
-        if target is None:
-            logger.info(
-                "Room forecast: no comfort temperature, no plan day-ahead "
-                "forecast calculated at midnight."
-            )
-            return
-        planned = self._comfort_planned(inputs, target)
-        self._store_day_ahead(
-            PLAN,
-            inputs,
-            forecast_scenario.day_ahead_rows(
-                inputs, self._interval_rows(PLAN, inputs, planned)
-            ),
-        )
-
-    def _comfort_planned(
-        self, inputs: ForecastInputs, target: room_forecast.Target
-    ) -> list[room_forecast.PlannedStep]:
-        """The room following the Comfort Plan."""
-        return room_forecast.comfort_plan(
-            inputs.model, inputs.start, inputs.weather, target, self._windows
-        )
-
     def _scenarios_without_midnight_rows(
         self, midnight: datetime, end: datetime
     ) -> list[str]:
@@ -166,9 +140,6 @@ class RoomForecastJob:
             if done is None or done < midnight:
                 missing.append(scenario)
         return missing
-
-    def _store_current(self, inputs: ForecastInputs) -> None:
-        self._store_scenario(CURRENT, inputs, forecast_scenario.current(inputs))
 
     def _store_scenario(
         self,
@@ -193,66 +164,6 @@ class RoomForecastJob:
     def _log_skipped(skipped: Skipped, outcome: str) -> None:
         log = logger.warning if skipped.warning else logger.info
         log(f"Room forecast: {skipped.reason}, {outcome}.")
-
-    def _store_plan(self, inputs: ForecastInputs) -> None:
-        target = inputs.comfort_target
-        if target is None:
-            logger.info("Room forecast: no comfort temperature, no plan stored.")
-            self._mariadb.replace_room_forecast(LIVE, PLAN, [])
-            self._mariadb.replace_room_forecast_slots(PLAN, [])
-            return
-        self._store_plan_slots(inputs, target)
-        self._store(PLAN, inputs, self._comfort_planned(inputs, target))
-
-    def _store_plan_slots(
-        self, inputs: ForecastInputs, target: room_forecast.Target
-    ) -> None:
-        """The plan's slot of each local day, its start kept once it has passed."""
-        naive_now = inputs.now.replace(tzinfo=None)
-        rows: list[RoomForecastSlotRecord] = []
-        # Each slot belongs to the day its window opened on.
-        for day, slot in room_forecast.plan_slots(
-            inputs.model, inputs.start, inputs.weather, target, self._windows
-        ):
-            starts_at, ends_at = local_day.naive_utc_span_of(slot.start, slot.end)
-            if ends_at <= starts_at:
-                continue
-            # One plan slot a day, so at most one is stored.
-            stored = inputs.stored_plan_slots.get(day)
-            if stored is not None and stored.starts_at <= naive_now:
-                starts_at = stored.starts_at
-            rows.append(
-                RoomForecastSlotRecord(
-                    day,
-                    PLAN,
-                    0,
-                    starts_at,
-                    ends_at,
-                    slot.target,
-                    naive_now,
-                )
-            )
-        # A day's window that has closed is no longer held, so it has no new slot:
-        # the stored one stays until the local day rolls over.
-        today = local_day.to_local_date(inputs.now)
-        computed = {row.day for row in rows}
-        for day in (today - ONE_DAY, today, today + ONE_DAY):
-            if day not in computed and day in inputs.stored_plan_slots:
-                rows.append(inputs.stored_plan_slots[day])
-        self._mariadb.replace_room_forecast_slots(PLAN, rows)
-
-    def _store(
-        self,
-        scenario: str,
-        inputs: ForecastInputs,
-        planned: list[room_forecast.PlannedStep],
-    ) -> None:
-        rows = self._interval_rows(scenario, inputs, planned)
-        self._mariadb.replace_room_forecast(LIVE, scenario, rows)
-        logger.info(f"Room forecast: stored {len(rows)} {scenario} row(s).")
-        self._store_day_ahead(
-            scenario, inputs, forecast_scenario.day_ahead_rows(inputs, rows)
-        )
 
     def _store_day_ahead(
         self,
@@ -283,49 +194,3 @@ class RoomForecastJob:
         self._mariadb.replace_room_forecast(
             DAY_AHEAD, scenario, day_rows, day_start, day_end
         )
-
-    def _interval_rows(
-        self,
-        scenario: str,
-        inputs: ForecastInputs,
-        planned: list[room_forecast.PlannedStep],
-    ) -> list[RoomForecastIntervalRecord]:
-        """One row per 10 minutes: the room at its start (the first row holds the
-        reading), the minutes demanded over its steps, and the gas they cost at
-        the rate in force at its start."""
-        by_start: dict[datetime, list[room_forecast.PlannedStep]] = {}
-        for step in planned:
-            at = inputs.hours[0] + timedelta(minutes=step.offset_minutes)
-            by_start.setdefault(_stored_start_of(at), []).append(step)
-        rows: list[RoomForecastIntervalRecord] = []
-        for starts_at, steps in by_start.items():
-            on_minutes = round(sum(step.demand_minutes for step in steps), 1)
-            kwh, cost = heating_intervals.estimated_cost(
-                on_minutes,
-                0,
-                inputs.unit_rates.at(starts_at.replace(minute=0)),
-                heating_intervals.BoilerPower(inputs.boiler_kw, inputs.boiler_kw),
-            )
-            rows.append(
-                RoomForecastIntervalRecord(
-                    kind=LIVE,
-                    scenario=scenario,
-                    starts_at=starts_at,
-                    ends_at=starts_at + STORED_SPAN,
-                    room_temp=steps[0].room,
-                    on_minutes=on_minutes,
-                    heating_kwh=kwh,
-                    cost_gbp=cost,
-                    computed_at=inputs.computed_at,
-                )
-            )
-        return rows
-
-
-def _stored_start_of(moment: datetime) -> datetime:
-    """The start of the 10-minute row holding a moment (naive UTC)."""
-    return moment.replace(
-        minute=moment.minute // STORED_MINUTES * STORED_MINUTES,
-        second=0,
-        microsecond=0,
-    )

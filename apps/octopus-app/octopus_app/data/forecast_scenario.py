@@ -5,6 +5,7 @@ from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 
 from common import local_day
+from octopus_app.common.config import ComfortWindows
 from octopus_app.data import heating_intervals, room_forecast
 from octopus_app.data.forecast_inputs import ForecastInputs
 from octopus_app.data.model import RoomForecastIntervalRecord, RoomForecastSlotRecord
@@ -12,6 +13,7 @@ from octopus_app.data.model import RoomForecastIntervalRecord, RoomForecastSlotR
 LIVE = "live"
 DAY_AHEAD = "day_ahead"
 CURRENT = "current"
+PLAN = "plan"
 ONE_DAY = timedelta(days=1)
 STORED_MINUTES = 10  # one row per this many minutes
 STORED_SPAN = timedelta(minutes=STORED_MINUTES)
@@ -64,14 +66,62 @@ def current(inputs: ForecastInputs) -> ScenarioForecast | Skipped:
         for day in (today, today + ONE_DAY)
         for position, slot in enumerate(schedule.day_slots(day))
     ]
+    programmed_rows = _interval_rows(CURRENT, inputs, programmed)
+    live_rows = (
+        programmed_rows
+        if planned is programmed
+        else _interval_rows(CURRENT, inputs, planned)
+    )
+    return ScenarioForecast(live_rows, _day_ahead_rows(inputs, programmed_rows), slots)
+
+
+def plan(inputs: ForecastInputs, windows: ComfortWindows) -> ScenarioForecast | Skipped:
+    """The room following the Comfort Plan."""
+    target = inputs.comfort_target
+    if target is None:
+        return Skipped("no comfort temperature")
+    planned = room_forecast.comfort_plan(
+        inputs.model, inputs.start, inputs.weather, target, windows
+    )
+    rows = _interval_rows(PLAN, inputs, planned)
     return ScenarioForecast(
-        _interval_rows(inputs, planned),
-        day_ahead_rows(inputs, _interval_rows(inputs, programmed)),
-        slots,
+        rows, _day_ahead_rows(inputs, rows), _plan_slots(inputs, target, windows)
     )
 
 
-def day_ahead_rows(
+def _plan_slots(
+    inputs: ForecastInputs, target: room_forecast.Target, windows: ComfortWindows
+) -> list[RoomForecastSlotRecord]:
+    """The plan's slot of each local day, its start kept once it has passed."""
+    naive_now = inputs.now.replace(tzinfo=None)
+    rows: list[RoomForecastSlotRecord] = []
+    # Each slot belongs to the day its window opened on.
+    for day, slot in room_forecast.plan_slots(
+        inputs.model, inputs.start, inputs.weather, target, windows
+    ):
+        starts_at, ends_at = local_day.naive_utc_span_of(slot.start, slot.end)
+        if ends_at <= starts_at:
+            continue
+        # One plan slot a day, so at most one is stored.
+        stored = inputs.stored_plan_slots.get(day)
+        if stored is not None and stored.starts_at <= naive_now:
+            starts_at = stored.starts_at
+        rows.append(
+            RoomForecastSlotRecord(
+                day, PLAN, 0, starts_at, ends_at, slot.target, naive_now
+            )
+        )
+    # A day's window that has closed is no longer held, so it has no new slot:
+    # the stored one stays until the local day rolls over.
+    today = local_day.to_local_date(inputs.now)
+    computed = {row.day for row in rows}
+    for day in (today - ONE_DAY, today, today + ONE_DAY):
+        if day not in computed and day in inputs.stored_plan_slots:
+            rows.append(inputs.stored_plan_slots[day])
+    return rows
+
+
+def _day_ahead_rows(
     inputs: ForecastInputs, rows: list[RoomForecastIntervalRecord]
 ) -> list[RoomForecastIntervalRecord] | None:
     """The rows of the day-ahead day as day-ahead rows, or None when they do not
@@ -87,7 +137,7 @@ def day_ahead_rows(
 
 
 def _interval_rows(
-    inputs: ForecastInputs, planned: list[room_forecast.PlannedStep]
+    scenario: str, inputs: ForecastInputs, planned: list[room_forecast.PlannedStep]
 ) -> list[RoomForecastIntervalRecord]:
     """One row per 10 minutes: the room at its start (the first row holds the
     reading), the minutes demanded over its steps, and the gas they cost at
@@ -108,7 +158,7 @@ def _interval_rows(
         rows.append(
             RoomForecastIntervalRecord(
                 kind=LIVE,
-                scenario=CURRENT,
+                scenario=scenario,
                 starts_at=starts_at,
                 ends_at=starts_at + STORED_SPAN,
                 room_temp=steps[0].room,

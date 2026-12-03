@@ -74,11 +74,11 @@ slot keeps its stored one. Both runs handle Plan through it.
 
 ### Acceptance criteria
 
-- [ ] Given a comfort target, when `plan` runs, then the live and day-ahead rows follow the Comfort Plan.
-- [ ] Given no comfort target, when `plan` runs, then it returns Skipped without warning.
-- [ ] Given today's stored slot started at 05:40 before now, when `plan` runs, then today's slot keeps 05:40.
-- [ ] Given a day whose window has closed, when `plan` runs, then its stored slot is carried over unchanged.
-- [ ] Given the Room Forecast job, when either run handles Plan, then it uses `plan` and the 92 existing job tests still pass.
+- [x] Given a comfort target, when `plan` runs, then the live and day-ahead rows follow the Comfort Plan.
+- [x] Given no comfort target, when `plan` runs, then it returns Skipped without warning.
+- [x] Given today's stored slot started at 05:40 before now, when `plan` runs, then today's slot keeps 05:40.
+- [x] Given a day whose window has closed, when `plan` runs, then its stored slot is carried over unchanged.
+- [x] Given the Room Forecast job, when either run handles Plan, then it uses `plan` and the 92 existing job tests still pass.
 
 ---
 
