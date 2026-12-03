@@ -49,11 +49,11 @@ old rows.
 
 ### Acceptance criteria
 
-- [ ] Given a readable schedule and no hold, when `current` runs, then the live and day-ahead rows both follow the programmed schedule and the slots are today's and tomorrow's schedule slots.
-- [ ] Given a hold of 16, when `current` runs, then the live line holds 16 and the day-ahead rows follow the schedule.
-- [ ] Given an unreadable schedule, when `current` runs, then it returns Skipped with warning set.
-- [ ] Given weather ending before the day-ahead day ends, when `current` runs, then day_ahead is None.
-- [ ] Given the Room Forecast job, when either run handles Current, then it uses `current` (the live run clears on Skipped, the midnight run keeps rows) and the 92 existing job tests still pass.
+- [x] Given a readable schedule and no hold, when `current` runs, then the live and day-ahead rows both follow the programmed schedule and the slots are today's and tomorrow's schedule slots.
+- [x] Given a hold of 16, when `current` runs, then the live line holds 16 and the day-ahead rows follow the schedule.
+- [x] Given an unreadable schedule, when `current` runs, then it returns Skipped with warning set.
+- [x] Given weather ending before the day-ahead day ends, when `current` runs, then day_ahead is None.
+- [x] Given the Room Forecast job, when either run handles Current, then it uses `current` (the live run clears on Skipped, the midnight run keeps rows) and the 92 existing job tests still pass.
 
 ---
 
