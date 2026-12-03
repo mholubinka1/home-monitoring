@@ -4,7 +4,6 @@ from functools import partial
 import pytest
 from sqlalchemy import text
 
-from common import local_day
 from octopus_app.data import heating_model
 from octopus_app.data.heating_job import HeatingModelJob
 from octopus_app.data.heating_model import (
@@ -17,7 +16,6 @@ from octopus_app.data.heating_model import (
 from octopus_app.data.model import HeatingModelRecord
 from octopus_app.data.mysql import model
 from octopus_app.data.mysql.client import MariaDBClient
-from octopus_app.main import run_initial_heating_model_sync
 
 from .heating_history_fixtures import (
     PLANTED_BASELOAD,
@@ -382,27 +380,6 @@ def test_a_forecast_for_yesterday_stands_in_for_a_missing_observed_mean(
     )
 
 
-def test_the_startup_sync_fits_the_first_model_only_when_there_is_none(
-    mariadb_client: MariaDBClient,
-) -> None:
-    today = local_day.to_local_date(datetime.now(UTC))
-    seed_planted_history(
-        mariadb_client, last_day=today - timedelta(days=1), days=HISTORY_DAYS
-    )
-    seed_forecast_means(mariadb_client, {today: 6.0})
-
-    run_initial_heating_model_sync(HeatingModelJob(mariadb_client))
-    run_initial_heating_model_sync(HeatingModelJob(mariadb_client))
-
-    stored = mariadb_client.read_latest_heating_model()
-    assert stored is not None
-    assert stored.model.usable
-    assert _model_count(mariadb_client) == 1
-    forecast = mariadb_client.read_heating_forecast_days()
-    assert [row.date for _, row in forecast] == [today]
-    assert {model_id for model_id, _ in forecast} == {stored.id}
-
-
 def test_with_no_forecast_means_the_old_forecast_rows_are_removed(
     mariadb_client: MariaDBClient,
 ) -> None:
@@ -430,29 +407,3 @@ def test_a_fit_is_stored_in_a_table_that_still_has_the_old_nullable_label_column
     stored = mariadb_client.read_latest_heating_model()
     assert stored is not None
     assert stored.model.usable
-
-
-def test_the_job_is_not_ready_for_a_first_fit_once_a_model_exists(
-    mariadb_client: MariaDBClient,
-) -> None:
-    seed_planted_history(mariadb_client, last_day=LAST_GAS_DAY, days=HISTORY_DAYS)
-    job = HeatingModelJob(mariadb_client)
-    job.refresh(now=NOW)
-
-    assert not job.ready_for_first_fit(now=NOW)
-
-
-def test_the_job_is_not_ready_for_a_first_fit_with_too_few_gas_days(
-    mariadb_client: MariaDBClient,
-) -> None:
-    seed_planted_history(mariadb_client, last_day=LAST_GAS_DAY, days=100)
-
-    assert not HeatingModelJob(mariadb_client).ready_for_first_fit(now=NOW)
-
-
-def test_the_job_is_ready_for_a_first_fit_with_enough_gas_days_and_no_model(
-    mariadb_client: MariaDBClient,
-) -> None:
-    seed_planted_history(mariadb_client, last_day=LAST_GAS_DAY, days=200)
-
-    assert HeatingModelJob(mariadb_client).ready_for_first_fit(now=NOW)

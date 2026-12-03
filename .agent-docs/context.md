@@ -111,8 +111,20 @@ A daily job (`consumption_backfill`, `DAILY_JOB_TIME`) that re-runs the full-win
 _Avoid_: gap filler, consumption repair job
 
 **Refresh Loop**:
-The recurring poll of the Octopus API, driven by the `schedule` library on the configured `refresh_interval_hours`.
+The recurring poll of the Octopus API on the configured `refresh_interval_hours`, run by the Tick in octopus-app ([ADR-0045](adr/0045-one-tick-with-a-single-worker-drives-octopus-apps-jobs.md)).
 _Avoid_: polling loop, cron job
+
+**Tick**:
+octopus-app's single wall-clock loop, firing at :05, :15, :25 and so on each hour, that decides which jobs are due and hands them, in a fixed order, to the Worker; it replaces the separate per-job timers ([ADR-0045](adr/0045-one-tick-with-a-single-worker-drives-octopus-apps-jobs.md)).
+_Avoid_: heartbeat, scheduler loop
+
+**Due Time**:
+The wall-clock moment a job becomes due, e.g. each hour for the hourly jobs or 04:00 for the daily chain; a job runs at the first Tick at or after its latest Due Time unless it has already succeeded since then, so a restart does not move it.
+_Avoid_: next run, schedule time
+
+**Worker**:
+The one background thread that runs the Tick's ordered list of due jobs, one at a time; while it is busy, a Tick is skipped ([ADR-0045](adr/0045-one-tick-with-a-single-worker-drives-octopus-apps-jobs.md)).
+_Avoid_: job thread, executor
 
 **`ConsumptionRetriever`**:
 Orchestrates paginated consumption retrieval from Octopus and writes it to MariaDB, tracking the last-retrieved timestamp per energy type.

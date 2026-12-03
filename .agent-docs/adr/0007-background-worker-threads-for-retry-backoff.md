@@ -1,3 +1,7 @@
+---
+status: superseded by ADR-0045 for octopus-app (hive-app still follows it)
+---
+
 # Per-job background worker threads for retry backoff, over blocking retries
 
 `_schedule_refresh_job` previously re-raised after recording a failed `job_run`, which stopped the `schedule` library from ever advancing a failing job's `next_run` — a persistently-failing job retried every ~90 seconds instead of backing off, hammering the Octopus API. The fix needs exponential backoff (5 attempts total, gaps of 1/2/4/8 min between them, then fall back to the normal hourly cadence).

@@ -282,10 +282,3 @@ class HeatingModelJob:
             return None
         record = _usable_record(inputs, fit, now)
         return StoredHeatingModel(self._mariadb.write_heating_model(record), record)
-
-    def ready_for_first_fit(self, now: datetime | None = None) -> bool:
-        if self._mariadb.read_latest_heating_model() is not None:
-            return False
-        today = local_day.to_local_date(now or datetime.now(UTC))
-        usable = _usable_gas_summaries(self._mariadb, today)
-        return len(usable) >= heating_model.MIN_USABLE_DAYS

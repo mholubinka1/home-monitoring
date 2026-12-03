@@ -36,6 +36,16 @@ def test_valid_config_yaml_produces_correctly_typed_settings() -> None:
     assert settings.refresh_settings.retention == 45
 
 
+def test_a_refresh_interval_of_zero_hours_stops_startup_naming_the_field() -> None:
+    config = {
+        **VALID_CONFIG,
+        "data_refresh": {"refresh_interval_hours": 0, "retention_days": 45},
+    }
+
+    with pytest.raises(ValidationError, match="refresh_interval_hours"):
+        ApplicationSettings.model_validate(config)
+
+
 def test_missing_required_config_field_raises_a_validation_error_naming_the_field() -> (
     None
 ):

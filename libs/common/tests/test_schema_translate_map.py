@@ -37,7 +37,7 @@ def test_job_run_round_trips_through_the_configured_database_not_octopus(
 ) -> None:
     configured_client.record_job_run("test-job", "success")
 
-    assert configured_client.has_successful_job_run("test-job") is True
+    assert "test-job" in configured_client.latest_successes(["test-job"])
 
 
 def test_raw_core_table_declared_with_octopus_schema_resolves_against_the_configured_database(

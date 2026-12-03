@@ -4,7 +4,7 @@ from datetime import UTC, datetime
 from logging import Logger
 from typing import Any
 
-from sqlalchemy import create_engine, inspect, text
+from sqlalchemy import create_engine, func, inspect, text
 from sqlalchemy.engine import Connection, Engine
 from sqlalchemy.engine.reflection import Inspector
 from sqlalchemy.exc import IntegrityError, OperationalError, ProgrammingError
@@ -288,34 +288,31 @@ class MariaDBClientBase:
             )
             return row.postcode if row is not None else None
 
-    def has_successful_job_run(self, job_name: str) -> bool:
+    def latest_successes(self, job_names: Sequence[str]) -> dict[str, datetime]:
         with self.session_read_scope() as session:
-            return (
-                session.query(job_run)
-                .filter_by(job_name=job_name, status="success")
-                .first()
-                is not None
+            rows = (
+                session.query(job_run.job_name, func.max(job_run.ran_at))
+                .filter(job_run.job_name.in_(job_names), job_run.status == "success")
+                .group_by(job_run.job_name)
+                .all()
             )
-
-    def latest_job_run_is_successful(self, job_name: str) -> bool:
-        with self.session_read_scope() as session:
-            latest = (
-                session.query(job_run)
-                .filter_by(job_name=job_name)
-                .order_by(job_run.ran_at.desc(), job_run.id.desc())
-                .first()
-            )
-            return latest is not None and latest.status == "success"
+            return {name: ran_at.replace(tzinfo=UTC) for name, ran_at in rows}
 
     def record_job_run(
-        self, job_name: str, status: str, error: str | None = None
+        self,
+        job_name: str,
+        status: str,
+        error: str | None = None,
+        ran_at: datetime | None = None,
     ) -> None:
         try:
             with self.session_write_scope() as s:
                 record = job_run(
                     job_name=job_name,
                     status=status,
-                    ran_at=datetime.now(UTC),
+                    ran_at=(ran_at or datetime.now(UTC))
+                    .astimezone(UTC)
+                    .replace(tzinfo=None),
                     error_message=error,
                 )
                 s.add(record)
