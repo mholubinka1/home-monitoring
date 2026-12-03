@@ -1528,7 +1528,6 @@ dependencies = [
     { name = "pymysql" },
     { name = "pyyaml" },
     { name = "requests" },
-    { name = "schedule" },
     { name = "sqlalchemy" },
     { name = "tzdata" },
 ]
@@ -1541,7 +1540,6 @@ requires-dist = [
     { name = "pymysql", specifier = ">=1.1.2" },
     { name = "pyyaml", specifier = ">=6.0.3" },
     { name = "requests", specifier = ">=2.33.1" },
-    { name = "schedule", specifier = ">=1.2.2" },
     { name = "sqlalchemy", specifier = ">=2.0.52" },
     { name = "tzdata", specifier = ">=2026.3" },
 ]

@@ -96,11 +96,11 @@ scheduling section describes the Tick.
 
 ### Acceptance criteria
 
-- [ ] Given build_steps, when it is called, then it lists the 13 jobs in the spec's order, with their due rules and needs.
-- [ ] Given agile and cost due at 19:05, when tick, then cost runs after agile succeeds in the same pass; if agile fails, cost records skipped.
-- [ ] Given every job succeeded at 18:05 and 04:05, when tick(18:25), then nothing runs.
-- [ ] Given the counted-days gate unmet, when main starts, then yearly_comparison_backfill is submitted to the Worker; when met, it is not.
-- [ ] Given the old helpers, register_* functions, startup syncs, retry_with_exponential_backoff, ready_for_first_fit and the schedule dependency, when the suite runs, then they are gone and the suite passes.
+- [x] Given build_steps, when it is called, then it lists the 13 jobs in the spec's order, with their due rules and needs.
+- [x] Given agile and cost due at 19:05, when tick, then cost runs after agile succeeds in the same pass; if agile fails, cost records skipped.
+- [x] Given every job succeeded at 18:05 and 04:05, when tick(18:25), then nothing runs.
+- [x] Given the counted-days gate unmet, when main starts, then yearly_comparison_backfill is submitted to the Worker; when met, it is not.
+- [x] Given the old helpers, register_* functions, startup syncs, retry_with_exponential_backoff, ready_for_first_fit and the schedule dependency, when the suite runs, then they are gone and the suite passes.
 - [ ] Given octopus-app is deployed, when a day has passed, then job_run shows the hourly jobs at about hh:05, the daily chain once after 04:05, day_ahead between 00:05 and 01:00, and no 'skipped: worker' log lines (checked after merge, not in CI).
 
 ---

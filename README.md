@@ -14,7 +14,12 @@ explained in plain language in [docs/heating-model.md](docs/heating-model.md).
 
 - **`apps/octopus-app/`** — polls the Octopus API on a configurable interval and writes
   consumption readings to MariaDB (`octopus_app.data.consumption.ConsumptionRetriever` /
-  `octopus_app.data.mysql.client.MariaDBClient`).
+  `octopus_app.data.mysql.client.MariaDBClient`). One Tick (`common.tick`), at :05, :15
+  and so on each hour, runs every job: it reads each job's last success from `job_run`,
+  and one worker thread runs the jobs that are due, in a fixed order. Hourly jobs run at
+  about five past the hour, the daily chain just after 04:00 local time, and a failed
+  job is retried at the next Tick. A restart does not repeat a job that already ran
+  ([ADR-0045](.agent-docs/adr/0045-one-tick-with-a-single-worker-drives-octopus-apps-jobs.md)).
 - **`apps/hive-app/`** — a second, independently deployable poller: authenticates to a
   British Gas Hive account (Cognito-SRP via the community `apyhiveapi` library, no
   official Hive API exists) and writes heating status to the same shared MariaDB
@@ -64,7 +69,8 @@ providing:
   **`database` must be `home_monitoring`** — `deployments/mariadb/docker-compose.yml`
   hardcodes that name (`MARIADB_DATABASE`) for the database MariaDB actually creates,
   so any other value here means the app can never connect to a database that exists.
-- Data refresh settings: `refresh_interval_hours` (how often consumption is polled) and
+- Data refresh settings: `refresh_interval_hours` (how often consumption and pricing are
+  polled, counted from local midnight) and
   `retention_days` (how far back to backfill on every startup, and the raw-data
   retention window enforced daily by the `prune_old_data` job, see
   [ADR-0003](.agent-docs/adr/0003-90-day-data-retention.md); no persisted watermark
