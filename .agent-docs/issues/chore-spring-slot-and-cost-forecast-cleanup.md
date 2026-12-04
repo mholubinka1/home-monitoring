@@ -75,7 +75,7 @@ The cost forecast's comments are cut to the reasons a reader needs. Review histo
 
 ### Acceptance criteria
 
-- [ ] Given the refactored cost forecast, when its comments are read, then none retells review history ("as before", "pre-existing", "see spec for this fix"), and ADR references stay.
-- [ ] Given the comment pass, when the full test suite runs, then every test passes unchanged.
+- [x] Given the refactored cost forecast, when its comments are read, then none retells review history ("as before", "pre-existing", "see spec for this fix"), and ADR references stay.
+- [x] Given the comment pass, when the full test suite runs, then every test passes unchanged.
 
 ---
