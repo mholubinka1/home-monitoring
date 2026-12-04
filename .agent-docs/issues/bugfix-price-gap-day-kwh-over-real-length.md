@@ -1,3 +1,5 @@
+> Work complete — PR ready to merge.
+
 # Issues: bugfix-price-gap-day-kwh-over-real-length
 
 ## Gap-day kWh is priced over the local day's real length
