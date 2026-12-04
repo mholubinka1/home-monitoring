@@ -18,7 +18,9 @@ mariadb:
 
 # ntfy.sh topic used for the hive-app "Hive data lost" alert (no heating status
 # for 30 minutes; links to deployments/hive-app/REAUTH_RUNBOOK.md), its 3-hourly
-# reminders and the "Hive data restored" notice. ntfy.sh topics are public --
+# reminders and the "Hive data restored" notice, and for the other hive-app alerts:
+# presence signal lost, Hive heating unreachable, and the Outage Alert for the
+# weather jobs ("hive-app: jobs overdue"). ntfy.sh topics are public --
 # the GUID is the only secret, so keep the real URL only in the Pi's
 # config.yml, never in the repo.
 # Topic format: home-monitoring-hive-auth-ntfy-<guid-no-dashes>, e.g.

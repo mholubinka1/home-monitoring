@@ -14,6 +14,8 @@ from schedule import Job, Scheduler, default_scheduler
 
 from common.local_day import get_local_timezone, set_local_timezone
 from common.ntfy import NtfySettings
+from common.outage_alert import build_tick
+from common.tick import Step, hourly
 from hive_app.common.config import (
     HiveApplicationSettings,
     LocationSettings,
@@ -57,9 +59,7 @@ PRESENCE_WATCHDOG_INTERVAL_SECONDS = 60
 # How long after NIGHT_CHECK_TIME a late tick still runs the night check.
 NIGHT_CHECK_WINDOW_MINUTES = 25
 WEATHER_OBSERVATION_REFRESH_JOB = "weather_observation_refresh"
-WEATHER_OBSERVATION_REFRESH_INTERVAL_MINUTES = 60
 WEATHER_FORECAST_REFRESH_JOB = "weather_forecast_refresh"
-WEATHER_FORECAST_REFRESH_INTERVAL_MINUTES = 60
 WEATHER_HISTORY_BACKFILL_JOB = "weather_history_backfill"
 
 
@@ -297,45 +297,15 @@ def build_presence_watchdog_jobs(
     return jobs if watchdog_job is None else [watchdog_job, *jobs]
 
 
-def register_weather_observation_refresh_job(
-    scheduler: Scheduler,
+def weather_steps(
     weather: WeatherRetriever,
-    mariadb: MariaDBClient,
-) -> Job:
-    return _schedule_refresh_job(
-        scheduler,
-        lambda s: s.every(WEATHER_OBSERVATION_REFRESH_INTERVAL_MINUTES).minutes,
-        WEATHER_OBSERVATION_REFRESH_JOB,
-        weather.refresh,
-        mariadb,
-    )
-
-
-def register_weather_forecast_refresh_job(
-    scheduler: Scheduler,
-    weather: WeatherRetriever,
-    mariadb: MariaDBClient,
-) -> Job:
-    return _schedule_refresh_job(
-        scheduler,
-        lambda s: s.every(WEATHER_FORECAST_REFRESH_INTERVAL_MINUTES).minutes,
-        WEATHER_FORECAST_REFRESH_JOB,
-        weather.refresh_forecast,
-        mariadb,
-    )
-
-
-def register_weather_jobs(
-    scheduler: Scheduler,
-    weather: WeatherRetriever,
-    mariadb: MariaDBClient,
-) -> tuple[Job, Job]:
-    # Always registered, whatever weather config is present: the Weather
-    # Location is derived lazily on each run (ADR-0028).
-    return (
-        register_weather_observation_refresh_job(scheduler, weather, mariadb),
-        register_weather_forecast_refresh_job(scheduler, weather, mariadb),
-    )
+    mariadb: MariaDBClient,  # pylint: disable=unused-argument
+    clock: Callable[[], datetime],  # pylint: disable=unused-argument
+) -> list[Step]:
+    return [
+        Step(WEATHER_OBSERVATION_REFRESH_JOB, hourly(), weather.refresh),
+        Step(WEATHER_FORECAST_REFRESH_JOB, hourly(), weather.refresh_forecast),
+    ]
 
 
 def run_pending_safely(scheduler: Scheduler) -> None:
@@ -471,7 +441,19 @@ def main() -> None:
     )
 
     weather = _build_weather_retriever(settings.location, mariadb)
-    register_weather_jobs(default_scheduler, weather, mariadb)
+
+    def clock() -> datetime:
+        return datetime.now(UTC)
+
+    tick = build_tick(
+        "hive-app",
+        weather_steps(weather, mariadb, clock),
+        mariadb,
+        clock,
+        settings.ntfy,
+        logger=logger,
+    )
+    threading.Thread(target=tick.run_forever, args=(time.sleep,), daemon=True).start()
     run_weather_backfill_at_startup(mariadb)
 
     pihole = PiholeApiSource(settings.presence.pihole) if settings.presence else None

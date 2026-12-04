@@ -34,11 +34,11 @@ A new `weather_steps(weather, mariadb, clock)` in hive_app.main returns the obse
 
 ### Acceptance criteria
 
-- [ ] Given observations last succeeded at 09:05, when Ticks run at 10:05, 11:05 and 12:05, then each refresh runs once an hour at :05, and no Tick in between calls Open-Meteo.
-- [ ] Given the observation refresh failing at 10:05, when the 10:15 Tick runs, then it is retried, and a success then records one success row.
-- [ ] Given the observation refresh failing since its 10:00 Due Time, when the 12:05 Tick runs, then one push titled 'hive-app: jobs overdue' lists `weather_observation_refresh: failing (…)`; a reminder follows at 15:05 if it is still failing, and a recovered notice once it succeeds.
-- [ ] Given the forecast refresh failing since 21:00 with quiet hours 22:00–08:00, when Ticks run overnight, then nothing is pushed before 08:05.
-- [ ] Given hive-app starting, when main runs, then the Tick's run_forever starts on a daemon thread, and the heating poll, presence and watchdog jobs are still registered on the schedule loop.
+- [x] Given observations last succeeded at 09:05, when Ticks run at 10:05, 11:05 and 12:05, then each refresh runs once an hour at :05, and no Tick in between calls Open-Meteo.
+- [x] Given the observation refresh failing at 10:05, when the 10:15 Tick runs, then it is retried, and a success then records one success row.
+- [x] Given the observation refresh failing since its 10:00 Due Time, when the 12:05 Tick runs, then one push titled 'hive-app: jobs overdue' lists `weather_observation_refresh: failing (…)`; a reminder follows at 15:05 if it is still failing, and a recovered notice once it succeeds.
+- [x] Given the forecast refresh failing since 21:00 with quiet hours 22:00–08:00, when Ticks run overnight, then nothing is pushed before 08:05.
+- [x] Given hive-app starting, when main runs, then the Tick's run_forever starts on a daemon thread, and the heating poll, presence and watchdog jobs are still registered on the schedule loop.
 
 ---
 
