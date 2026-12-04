@@ -24,4 +24,4 @@ The 2 hours comes from the data: in the 14 days to 2026-12-04 octopus-app had 5 
 - With no `ntfy:` section configured, octopus-app logs a warning and sends nothing.
 - The ntfy client, quiet hours and the reminder interval move to `libs/common`. The reminder interval becomes 3 hours for every alert in both apps: this amends ADR-0031's hourly repeat, and Heating Unreachable gains a reminder it did not have.
 - The Day-Ahead Forecast Step's due rule changes from every Tick to 00:00 local. After that night's success it is no longer called for the rest of the day.
-- hive-app's own jobs join at architecture step 7, its Tick, which reuses `Tick.overdue` and the Outage Alert.
+- hive-app's weather jobs join at architecture step 7, on a hive-app Tick that reuses `Tick.overdue` and the Outage Alert ([ADR-0047](0047-hive-app-runs-only-its-weather-jobs-on-a-tick.md)).
