@@ -8,19 +8,21 @@ the alert's check as the Tick's on_tick hook, and ntfy captured by responses."""
 import logging
 import threading
 from collections.abc import Callable
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime, time, timedelta
 
 import pytest
 import responses
 
 from common.mariadb.client import MariaDBClientBase
 from common.mariadb.model import job_run
-from common.ntfy import NtfyClient
+from common.ntfy import NtfyClient, QuietHours
 from common.outage_alert import OutageAlert
 from common.tick import OverdueJob, Step, Tick, hourly
 
 TOPIC_URL = "https://ntfy.sh/home-monitoring-outage-alert-test"
 TEN_MINUTES = timedelta(minutes=10)
+# Local time equals UTC on these December dates.
+NIGHT = QuietHours(start=time(22, 0), end=time(8, 0))
 
 
 class _Clock:
@@ -56,9 +58,12 @@ def _failing(error: str) -> Callable[[], None]:
 
 
 def _watched_tick(
-    mariadb_client: MariaDBClientBase, steps: list[Step], clock: _Clock
+    mariadb_client: MariaDBClientBase,
+    steps: list[Step],
+    clock: _Clock,
+    quiet_hours: QuietHours | None = None,
 ) -> Tick:
-    alert = OutageAlert("octopus-app", NtfyClient(TOPIC_URL), quiet_hours=None)
+    alert = OutageAlert("octopus-app", NtfyClient(TOPIC_URL), quiet_hours)
     return Tick(steps, mariadb_client, clock, on_tick=alert.check)
 
 
@@ -251,3 +256,163 @@ def test_overdue_is_measured_in_utc_across_the_autumn_clock_change(
     assert _titles() == []
     _tick_at(tick, clock, _utc(2026, 10, 25, 2, 5))
     assert _titles() == ["octopus-app: jobs overdue"]
+
+
+def _fails_until(clock: _Clock, first_success: datetime) -> Callable[[], None]:
+    def run() -> None:
+        if clock.now < first_success:
+            raise RuntimeError("HTTP 503")
+
+    return run
+
+
+@responses.activate
+def test_a_job_that_joins_an_open_outage_appears_in_the_next_reminder(
+    mariadb_client: MariaDBClientBase,
+) -> None:
+    # Given pricing failing since its 10:00 Due Time (pushed at 12:05), and
+    # consumption failing since its 11:00 Due Time (Overdue from 13:05)
+    responses.add(responses.POST, TOPIC_URL, status=200)
+    _seed_run(mariadb_client, "pricing_refresh", "success", _utc(2026, 12, 7, 9, 5))
+    _seed_run(
+        mariadb_client, "consumption_refresh", "success", _utc(2026, 12, 7, 10, 5)
+    )
+    clock = _Clock()
+    steps = [
+        Step("pricing_refresh", hourly(), _failing("HTTP 503")),
+        Step(
+            "consumption_refresh",
+            hourly(),
+            _fails_until(clock, _utc(2026, 12, 8, 0, 0)),
+        ),
+    ]
+    tick = _watched_tick(mariadb_client, steps, clock)
+
+    # When the Tick runs every ten minutes from 10:05 to 15:05
+    _tick_every_ten_minutes(
+        tick, clock, _utc(2026, 12, 7, 10, 5), _utc(2026, 12, 7, 15, 5)
+    )
+
+    # Then nothing is pushed when consumption joins, and the 15:05 reminder
+    # lists both jobs
+    assert _titles() == ["octopus-app: jobs overdue", "octopus-app: jobs still overdue"]
+    assert _bodies()[0] == "pricing_refresh: failing (HTTP 503)"
+    assert _bodies()[1] == (
+        "pricing_refresh: failing (HTTP 503)\nconsumption_refresh: failing (HTTP 503)"
+    )
+
+
+@responses.activate
+def test_a_reminder_comes_three_hours_after_the_last_push_and_not_before(
+    mariadb_client: MariaDBClientBase,
+) -> None:
+    # Given an outage pushed at 12:05 that stays open
+    responses.add(responses.POST, TOPIC_URL, status=200)
+    _seed_run(mariadb_client, "pricing_refresh", "success", _utc(2026, 12, 7, 9, 5))
+    steps = [Step("pricing_refresh", hourly(), _failing("HTTP 503"))]
+    clock = _Clock()
+    tick = _watched_tick(mariadb_client, steps, clock)
+
+    # When the Tick runs every ten minutes to 14:55
+    _tick_every_ten_minutes(
+        tick, clock, _utc(2026, 12, 7, 10, 5), _utc(2026, 12, 7, 14, 55)
+    )
+
+    # Then only the open push has gone, and at 15:05 a reminder follows
+    assert _titles() == ["octopus-app: jobs overdue"]
+    _tick_at(tick, clock, _utc(2026, 12, 7, 15, 5))
+    assert _titles() == ["octopus-app: jobs overdue", "octopus-app: jobs still overdue"]
+    assert responses.calls[1].request.headers["Priority"] == "high"
+
+
+@responses.activate
+def test_an_outage_that_opens_and_heals_inside_quiet_hours_sends_nothing(
+    mariadb_client: MariaDBClientBase,
+) -> None:
+    # Given a job failing since its 21:00 Due Time (Overdue at 23:05) that
+    # succeeds from 01:55, with quiet hours 22:00-08:00
+    responses.add(responses.POST, TOPIC_URL, status=200)
+    _seed_run(mariadb_client, "pricing_refresh", "success", _utc(2026, 12, 7, 20, 5))
+    clock = _Clock()
+    steps = [
+        Step("pricing_refresh", hourly(), _fails_until(clock, _utc(2026, 12, 8, 1, 55)))
+    ]
+    tick = _watched_tick(mariadb_client, steps, clock, NIGHT)
+
+    # When the Tick runs every ten minutes until 08:15
+    _tick_every_ten_minutes(
+        tick, clock, _utc(2026, 12, 7, 21, 5), _utc(2026, 12, 8, 8, 15)
+    )
+
+    # Then nothing is ever sent
+    assert _titles() == []
+
+
+@responses.activate
+def test_a_recovery_in_quiet_hours_is_announced_at_8_and_measured_to_the_recovery(
+    mariadb_client: MariaDBClientBase,
+) -> None:
+    # Given a job failing since its 19:00 Due Time (pushed at 21:05) that
+    # succeeds from 01:55, so the 02:05 Tick sees nothing Overdue
+    responses.add(responses.POST, TOPIC_URL, status=200)
+    _seed_run(mariadb_client, "pricing_refresh", "success", _utc(2026, 12, 7, 18, 5))
+    clock = _Clock()
+    steps = [
+        Step("pricing_refresh", hourly(), _fails_until(clock, _utc(2026, 12, 8, 1, 55)))
+    ]
+    tick = _watched_tick(mariadb_client, steps, clock, NIGHT)
+
+    # When the Tick runs every ten minutes from 19:05 to 07:55
+    _tick_every_ten_minutes(
+        tick, clock, _utc(2026, 12, 7, 19, 5), _utc(2026, 12, 8, 7, 55)
+    )
+
+    # Then only the open push has gone; at 08:05 the recovered notice measures
+    # the outage from 19:00 to 02:05
+    assert _titles() == ["octopus-app: jobs overdue"]
+    _tick_at(tick, clock, _utc(2026, 12, 8, 8, 5))
+    assert _titles() == ["octopus-app: jobs overdue", "octopus-app: jobs recovered"]
+    assert "7 hours 5 minutes" in _bodies()[1]
+
+
+@responses.activate
+def test_an_outage_still_open_when_quiet_hours_end_is_pushed_at_8_05(
+    mariadb_client: MariaDBClientBase,
+) -> None:
+    # Given a job failing since its 21:00 Due Time (Overdue from 23:05)
+    responses.add(responses.POST, TOPIC_URL, status=200)
+    _seed_run(mariadb_client, "pricing_refresh", "success", _utc(2026, 12, 7, 20, 5))
+    steps = [Step("pricing_refresh", hourly(), _failing("HTTP 503"))]
+    clock = _Clock()
+    tick = _watched_tick(mariadb_client, steps, clock, NIGHT)
+
+    # When the Tick runs every ten minutes to 07:55
+    _tick_every_ten_minutes(
+        tick, clock, _utc(2026, 12, 7, 21, 5), _utc(2026, 12, 8, 7, 55)
+    )
+
+    # Then nothing is sent until one open push at 08:05
+    assert _titles() == []
+    _tick_at(tick, clock, _utc(2026, 12, 8, 8, 5))
+    assert _titles() == ["octopus-app: jobs overdue"]
+
+
+@responses.activate
+def test_a_push_that_fails_is_sent_at_the_next_tick(
+    mariadb_client: MariaDBClientBase,
+) -> None:
+    # Given ntfy fails once, then accepts
+    responses.add(responses.POST, TOPIC_URL, status=500)
+    responses.add(responses.POST, TOPIC_URL, status=200)
+    _seed_run(mariadb_client, "pricing_refresh", "success", _utc(2026, 12, 7, 9, 5))
+    steps = [Step("pricing_refresh", hourly(), _failing("HTTP 503"))]
+    clock = _Clock()
+    tick = _watched_tick(mariadb_client, steps, clock)
+
+    # When a job is Overdue at 12:05 and the Tick runs again at 12:15 and 12:25
+    _tick_every_ten_minutes(
+        tick, clock, _utc(2026, 12, 7, 10, 5), _utc(2026, 12, 7, 12, 25)
+    )
+
+    # Then the open push is attempted at 12:05 and delivered at 12:15, once
+    assert _titles() == ["octopus-app: jobs overdue", "octopus-app: jobs overdue"]

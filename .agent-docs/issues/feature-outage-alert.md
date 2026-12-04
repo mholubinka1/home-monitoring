@@ -89,12 +89,12 @@ A failed POST is logged and retried at the next Tick.
 
 ### Acceptance criteria
 
-- [ ] Given an outage pushed at 12:05, when a second job goes Overdue at 13:05, then no push at 13:05, and the 15:05 reminder lists both jobs.
-- [ ] Given an outage pushed at 12:05 and still open, when the Tick runs at 15:05, then a "still overdue" reminder is sent, and at 14:55 none is.
-- [ ] Given a job goes Overdue at 23:05 and recovers at 02:05, when quiet hours (22:00–08:00) end, then nothing is ever sent.
-- [ ] Given a job Overdue since 21:05 local (pushed) that recovers at 02:05, when the 08:05 Tick runs, then the recovered notice measures the outage up to 02:05.
-- [ ] Given a job goes Overdue at 23:05 and is still Overdue at 08:05, when the 08:05 Tick runs, then one open push is sent.
-- [ ] Given the ntfy POST fails at 12:05, when the Tick runs at 12:15, then the open push is sent then.
+- [x] Given an outage pushed at 12:05, when a second job goes Overdue at 13:05, then no push at 13:05, and the 15:05 reminder lists both jobs.
+- [x] Given an outage pushed at 12:05 and still open, when the Tick runs at 15:05, then a "still overdue" reminder is sent, and at 14:55 none is.
+- [x] Given a job goes Overdue at 23:05 and recovers at 02:05, when quiet hours (22:00–08:00) end, then nothing is ever sent.
+- [x] Given a job Overdue since 21:05 local (pushed) that recovers at 02:05, when the 08:05 Tick runs, then the recovered notice measures the outage up to 02:05.
+- [x] Given a job goes Overdue at 23:05 and is still Overdue at 08:05, when the 08:05 Tick runs, then one open push is sent.
+- [x] Given the ntfy POST fails at 12:05, when the Tick runs at 12:15, then the open push is sent then.
 
 ---
 
