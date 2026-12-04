@@ -56,8 +56,8 @@ A new `weather_steps(weather, mariadb, clock)` in hive_app.main returns the obse
 
 ### Acceptance criteria
 
-- [ ] Given stored history reaching the start date, when a Tick runs, then the backfill makes no archive call and writes no job_run row.
-- [ ] Given no cached location, when a Tick runs, then nothing is fetched; and when a location is cached before the next Tick, then that Tick backfills and records success.
-- [ ] Given a backfill that fails at 10:05, when the 10:15 Tick runs, then it runs again, and the failure row holds no coordinates.
-- [ ] Given history stored only under another location, when a Tick runs, then the backfill runs for the current one.
-- [ ] Given a database error while checking stored history, when a Tick runs, then a failure is recorded with no SQL or coordinates in job_run or the logs, and the next Tick checks again.
+- [x] Given stored history reaching the start date, when a Tick runs, then the backfill makes no archive call and writes no job_run row.
+- [x] Given no cached location, when a Tick runs, then nothing is fetched; and when a location is cached before the next Tick, then that Tick backfills and records success.
+- [x] Given a backfill that fails at 10:05, when the 10:15 Tick runs, then it runs again, and the failure row holds no coordinates.
+- [x] Given history stored only under another location, when a Tick runs, then the backfill runs for the current one.
+- [x] Given a database error while checking stored history, when a Tick runs, then a failure is recorded with no SQL or coordinates in job_run or the logs, and the next Tick checks again.

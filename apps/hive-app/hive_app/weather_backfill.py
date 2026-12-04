@@ -161,8 +161,8 @@ class WeatherHistoryBackfill:
         )
 
         # Newest chunk first: if a chunk keeps failing, the oldest stretch is the
-        # one left missing, so the startup gate (how far back the stored history
-        # reaches) sees the gap and retries at the next start.
+        # one left missing, so the backfill Step's gate (how far back the stored
+        # history reaches) sees the gap and retries at the next Tick.
         results: list[ChunkResult] = []
         chunk_end = end
         while chunk_end >= start:
@@ -226,8 +226,8 @@ def history_start() -> datetime:
 
 
 def backfill_and_log(mariadb: MariaDBClient, clock: Callable[[], datetime]) -> None:
-    """The startup backfill, run in a background job: DEFAULT_START to today,
-    then a log of the hours stored and the completeness up to yesterday. Only a
+    """The backfill Step's work: DEFAULT_START to today, then a log of the
+    hours stored and the completeness up to yesterday. Only a
     BackfillError from the backfill itself escapes, with no cause attached: the job
     records and logs the error's text and traceback, and a raw error may carry
     coordinates or SQL. A failing report is logged as a warning, not raised."""

@@ -432,9 +432,11 @@ ignores quiet hours.
 
 ### Backfilling weather history
 
-hive-app runs this automatically at startup whenever the stored weather history for the
-current Weather Location doesn't reach back to 2024-07-24 (recorded in `job_run` as
-`weather_history_backfill`). The same hand-run command fills hourly weather from
+hive-app checks at every Tick (each :05, :15 and so on) whether the stored weather
+history for the current Weather Location reaches back to 2024-07-24, and runs this
+automatically when it doesn't (recorded in `job_run` as `weather_history_backfill`; a
+Tick with nothing to do writes no row). It starts on its own once a location is first
+cached, and a failed run is retried at the next Tick. The same hand-run command fills hourly weather from
 Open-Meteo's archive, from 2024-07-24 or a chosen `--start`, for the cached Weather
 Location. Rows are labelled `open-meteo-archive`, live rows are left untouched, and
 repeating a range is safe (rows are replaced, not duplicated).
@@ -447,8 +449,8 @@ docker exec hive-app python -m hive_app.weather_backfill --config-file /config/c
 - hive-app must have resolved a location first; the command never geocodes.
 - Chunks are fetched newest first. If a chunk fails, the message ends "Repeat from
   `<date>`" (the run's first day, since older chunks were never fetched); re-run with
-  `--start <date>`. An interrupted startup run needs no action: it leaves the oldest
-  stretch missing, so the next start runs it again.
+  `--start <date>`. An interrupted automatic run needs no action: it leaves the oldest
+  stretch missing, so the next Tick runs it again.
 - It finishes with a completeness report of hours per local day, up to yesterday.
 - After a database wipe or restore, the newest few days are refilled with the archive's
   provisional values; a week or so later, re-run with `--start` a fortnight back to
