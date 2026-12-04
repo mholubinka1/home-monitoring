@@ -1,16 +1,17 @@
 import logging
+from datetime import UTC, datetime
 
 import pytest
 import responses
-from schedule import Scheduler
 from weather_hourly_payloads import recent_hourly_payload
 
+from common.tick import Tick
 from hive_app.common.config import LocationSettings
 from hive_app.data.model import ResolvedLocation
 from hive_app.data.mysql import model
 from hive_app.data.mysql.client import MariaDBClient
 from hive_app.data.weather_location import WeatherLocationUnavailableError
-from hive_app.main import _build_weather_retriever, register_weather_jobs
+from hive_app.main import _build_weather_retriever, weather_steps
 
 POSTCODES_IO_ENDPOINT = "https://api.postcodes.io/postcodes/AB12CD"
 IPWHO_ENDPOINT = "https://ipwho.is/"
@@ -172,7 +173,7 @@ def test_when_no_location_resolves_the_run_fails_clearly_and_a_later_run_recover
 
 
 @responses.activate
-def test_with_no_weather_config_both_weather_jobs_register_and_the_forecast_uses_the_derived_location(
+def test_with_no_weather_config_both_weather_steps_run_and_the_forecast_uses_the_derived_location(
     mariadb_client: MariaDBClient,
 ) -> None:
     mariadb_client.write_account_postcode("AB12CD")
@@ -208,15 +209,24 @@ def test_with_no_weather_config_both_weather_jobs_register_and_the_forecast_uses
         },
         status=200,
     )
-    scheduler = Scheduler()
+    now = datetime(2026, 9, 26, 12, 5, tzinfo=UTC)
+    steps = [
+        step
+        for step in weather_steps(
+            _build_weather_retriever(None, mariadb_client), mariadb_client, lambda: now
+        )
+        if step.name in ("weather_observation_refresh", "weather_forecast_refresh")
+    ]
 
-    observation_job, forecast_job = register_weather_jobs(
-        scheduler, _build_weather_retriever(None, mariadb_client), mariadb_client
-    )
-    observation_job.run().join()
-    forecast_job.run().join()
+    # Observations first, then the forecast, as the Worker runs them.
+    worker = Tick(steps, mariadb_client, clock=lambda: now).tick(now)
+    assert worker is not None
+    worker.join(timeout=10)
 
-    assert len(scheduler.get_jobs()) == 2
+    assert [step.name for step in steps] == [
+        "weather_observation_refresh",
+        "weather_forecast_refresh",
+    ]
     assert "latitude=51.4" in responses.calls[-1].request.url
     with mariadb_client.session_read_scope() as session:
         assert session.query(model.weather_observation).count() == 1

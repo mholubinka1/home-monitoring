@@ -1,9 +1,9 @@
+"""The observation refresh runs as a weather Step and records its job_run
+(spec: feature-hive-app-weather-jobs-on-tick, issue #893)."""
+
 from datetime import UTC, datetime
-from unittest.mock import Mock
 
-import pytest
-from schedule import Scheduler
-
+from common.tick import Tick
 from hive_app.data.model import (
     WeatherForecastDay,
     WeatherForecastHour,
@@ -12,67 +12,15 @@ from hive_app.data.model import (
 from hive_app.data.mysql import model
 from hive_app.data.mysql.client import MariaDBClient
 from hive_app.data.weather import WeatherRetriever
-from hive_app.main import register_weather_observation_refresh_job
+from hive_app.main import weather_steps
 
-
-def test_weather_observation_refresh_job_runs_on_a_60_minute_interval(
-    mariadb_client: MariaDBClient,
-) -> None:
-    scheduler = Scheduler()
-
-    job = register_weather_observation_refresh_job(
-        scheduler, Mock(spec=WeatherRetriever), mariadb_client
-    )
-
-    assert job.interval == 60
-    assert job.unit == "minutes"
-
-
-def test_a_successful_weather_observation_refresh_is_recorded_as_a_successful_job_run(
-    mariadb_client: MariaDBClient,
-) -> None:
-    scheduler = Scheduler()
-    weather = Mock(spec=WeatherRetriever)
-
-    job = register_weather_observation_refresh_job(scheduler, weather, mariadb_client)
-    job.run().join()
-
-    with mariadb_client.session_read_scope() as session:
-        runs = session.query(model.job_run).all()
-
-    assert len(runs) == 1
-    assert runs[0].job_name == "weather_observation_refresh"
-    assert runs[0].status == "success"
-    assert runs[0].error_message is None
-
-
-def test_a_persistently_failing_weather_observation_refresh_retries_with_backoff(
-    mariadb_client: MariaDBClient, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    sleep_delays: list[int] = []
-    monkeypatch.setattr("hive_app.common.decorator.time.sleep", sleep_delays.append)
-    scheduler = Scheduler()
-    weather = Mock(spec=WeatherRetriever)
-    weather.refresh.side_effect = RuntimeError("api.open-meteo.com unreachable")
-
-    job = register_weather_observation_refresh_job(scheduler, weather, mariadb_client)
-    job.run().join()
-
-    assert sleep_delays == [60, 120, 240, 480]
-    assert weather.refresh.call_count == 5
-
-    with mariadb_client.session_read_scope() as session:
-        runs = session.query(model.job_run).all()
-
-    assert len(runs) == 5
-    assert all(run.status == "failure" for run in runs)
-    assert all(run.error_message == "api.open-meteo.com unreachable" for run in runs)
+NOW = datetime(2026, 9, 25, 13, 5, tzinfo=UTC)
 
 
 class _OpenMeteoSource:
-    """A fake WeatherSource whose observation fetch succeeds -- used (unlike
-    the Mock-based tests above) to prove observation persistence is wired
-    end-to-end through job registration into a recorded job_run success."""
+    """A fake WeatherSource whose observation fetch succeeds -- used to prove
+    observation persistence is wired end-to-end through the weather Step into
+    a recorded job_run success."""
 
     def __init__(self, mariadb: MariaDBClient) -> None:
         self._mariadb = mariadb
@@ -111,11 +59,16 @@ class _OpenMeteoSource:
 def test_an_observation_refresh_persists_and_the_job_records_success(
     mariadb_client: MariaDBClient,
 ) -> None:
-    scheduler = Scheduler()
     weather = WeatherRetriever(_OpenMeteoSource(mariadb_client))
+    steps = [
+        step
+        for step in weather_steps(weather, mariadb_client, lambda: NOW)
+        if step.name == "weather_observation_refresh"
+    ]
 
-    job = register_weather_observation_refresh_job(scheduler, weather, mariadb_client)
-    job.run().join()
+    worker = Tick(steps, mariadb_client, clock=lambda: NOW).tick(NOW)
+    assert worker is not None
+    worker.join(timeout=10)
 
     with mariadb_client.session_read_scope() as session:
         runs = session.query(model.job_run).all()

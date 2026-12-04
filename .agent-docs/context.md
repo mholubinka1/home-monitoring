@@ -115,7 +115,7 @@ The recurring poll of the Octopus API on the configured `refresh_interval_hours`
 _Avoid_: polling loop, cron job
 
 **Tick**:
-octopus-app's single wall-clock loop, firing at :05, :15, :25 and so on each hour, that decides which jobs are due and hands them, in a fixed order, to the Worker; it replaces the separate per-job timers ([ADR-0045](adr/0045-one-tick-with-a-single-worker-drives-octopus-apps-jobs.md)).
+An app's single wall-clock loop, firing at :05, :15, :25 and so on each hour, that decides which jobs are due and hands them, in a fixed order, to the Worker; it replaces the separate per-job timers ([ADR-0045](adr/0045-one-tick-with-a-single-worker-drives-octopus-apps-jobs.md)). octopus-app runs all its jobs on it; hive-app runs only its weather jobs on it, and keeps its own fast timers for the heating poll, presence and watchdogs.
 _Avoid_: heartbeat, scheduler loop
 
 **Due Time**:
@@ -127,11 +127,11 @@ The one background thread that runs the Tick's ordered list of due jobs, one at 
 _Avoid_: job thread, executor
 
 **Overdue Job**:
-An octopus-app Tick job whose Due Time as it stood 2 hours ago still has no success (an hourly job failing since 10:00 is Overdue at 12:05), whether its attempts are failing or being skipped. The Day-Ahead Forecast counts as due at 00:00 local.
+A Tick job (octopus-app's, or hive-app's weather jobs) whose Due Time as it stood 2 hours ago still has no success (an hourly job failing since 10:00 is Overdue at 12:05), whether its attempts are failing or being skipped. The Day-Ahead Forecast counts as due at 00:00 local.
 _Avoid_: stale job, failing job (a single failure is not Overdue)
 
 **Outage Alert**:
-The ntfy.sh message octopus-app sends while one or more jobs are Overdue Jobs: one push per outage listing each Overdue Job as failing, skipped or not run with its latest error, a reminder every 3 hours, and a recovered notice with the outage length when none is left. A missed Day-Ahead Forecast is pushed once and never reminded on its own. Nothing is sent during quiet hours. It cannot fire while octopus-app itself is stopped or hung ([ADR-0046](adr/0046-octopus-app-alerts-once-per-outage-when-a-tick-job-is-more-than-2-hours-overdue.md)).
+The ntfy.sh message an app with a Tick (octopus-app, hive-app) sends, under its own name, while one or more of its jobs are Overdue Jobs: one push per outage listing each Overdue Job as failing, skipped or not run with its latest error, a reminder every 3 hours, and a recovered notice with the outage length when none is left. A missed Day-Ahead Forecast is pushed once and never reminded on its own. Nothing is sent during quiet hours. It cannot fire while the app itself is stopped or hung ([ADR-0046](adr/0046-octopus-app-alerts-once-per-outage-when-a-tick-job-is-more-than-2-hours-overdue.md)).
 _Avoid_: job alert, Tick alert, alert (too general)
 
 **`ConsumptionRetriever`**:

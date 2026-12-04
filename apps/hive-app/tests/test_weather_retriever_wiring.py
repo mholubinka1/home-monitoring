@@ -1,18 +1,16 @@
+from datetime import UTC, datetime
 from urllib.parse import parse_qs, urlparse
 
 import pytest
 import requests
 import responses
-from schedule import Scheduler
 from weather_hourly_payloads import HOURLY_VARIABLES, recent_hourly_payload
 
+from common.tick import Tick
 from hive_app.common.config import LocationSettings
 from hive_app.data.mysql import model
 from hive_app.data.mysql.client import MariaDBClient
-from hive_app.main import (
-    _build_weather_retriever,
-    register_weather_forecast_refresh_job,
-)
+from hive_app.main import _build_weather_retriever, weather_steps
 
 OPEN_METEO_ENDPOINT = "https://api.open-meteo.com/v1/forecast"
 
@@ -104,9 +102,15 @@ def test_a_forecast_refresh_persists_rows_and_the_job_records_success(
         LocationSettings(latitude=51.5, longitude=-0.1), mariadb_client
     )
 
-    scheduler = Scheduler()
-    job = register_weather_forecast_refresh_job(scheduler, retriever, mariadb_client)
-    job.run().join()
+    now = datetime(2026, 9, 26, 12, 5, tzinfo=UTC)
+    steps = [
+        step
+        for step in weather_steps(retriever, mariadb_client, lambda: now)
+        if step.name == "weather_forecast_refresh"
+    ]
+    worker = Tick(steps, mariadb_client, clock=lambda: now).tick(now)
+    assert worker is not None
+    worker.join(timeout=10)
 
     with mariadb_client.session_read_scope() as session:
         assert session.query(model.weather_forecast_hour).count() == 1

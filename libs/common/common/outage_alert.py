@@ -3,16 +3,19 @@ notice when none is left (spec: feature-outage-alert, ADR-0046)."""
 
 import logging
 import re
+from collections.abc import Callable, Sequence
 from datetime import datetime, timedelta
 
+from common.mariadb.client import MariaDBClientBase
 from common.ntfy import (
     REMIND_EVERY,
     NtfyClient,
+    NtfySettings,
     QuietHours,
     describe_duration,
     is_quiet,
 )
-from common.tick import OverdueJob
+from common.tick import OverdueJob, Step, Tick
 
 MAX_ERROR_LENGTH = 200
 # Octopus request URLs carry meter identifiers; the topic is readable by anyone
@@ -123,3 +126,24 @@ class OutageAlert:
             self._logger.exception("Outage alert push failed.")
             return False
         return True
+
+
+def build_tick(  # pylint: disable=too-many-arguments
+    app_name: str,
+    steps: Sequence[Step],
+    store: MariaDBClientBase,
+    clock: Callable[[], datetime],
+    ntfy: NtfySettings | None,
+    *,
+    logger: logging.Logger | None = None,
+) -> Tick:
+    """The app's Tick, with the Outage Alert as its on_tick hook when ntfy has
+    a topic; otherwise a warning says the app will send none."""
+    logger = logger or logging.getLogger(__name__)
+    if ntfy is None or not ntfy.topic_url:
+        logger.warning(
+            f"ntfy is not configured; {app_name} will not send an Outage Alert."
+        )
+        return Tick(steps, store, clock=clock, logger=logger)
+    alert = OutageAlert(app_name, NtfyClient(ntfy.topic_url), ntfy.quiet_hours)
+    return Tick(steps, store, clock=clock, logger=logger, on_tick=alert.check)

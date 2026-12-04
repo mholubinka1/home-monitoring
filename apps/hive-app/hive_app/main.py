@@ -14,6 +14,8 @@ from schedule import Job, Scheduler, default_scheduler
 
 from common.local_day import get_local_timezone, set_local_timezone
 from common.ntfy import NtfySettings
+from common.outage_alert import build_tick
+from common.tick import NOTHING_TO_DO, Step, every_tick, hourly
 from hive_app.common.config import (
     HiveApplicationSettings,
     LocationSettings,
@@ -41,7 +43,7 @@ from hive_app.data.weather_client import WeatherApiSource
 from hive_app.data.weather_location import WeatherLocationResolver
 from hive_app.data.weather_types import location_key
 from hive_app.weather_backfill import (
-    DEFAULT_START,
+    BackfillError,
     backfill_and_log,
     describe_error,
     history_start,
@@ -57,9 +59,7 @@ PRESENCE_WATCHDOG_INTERVAL_SECONDS = 60
 # How long after NIGHT_CHECK_TIME a late tick still runs the night check.
 NIGHT_CHECK_WINDOW_MINUTES = 25
 WEATHER_OBSERVATION_REFRESH_JOB = "weather_observation_refresh"
-WEATHER_OBSERVATION_REFRESH_INTERVAL_MINUTES = 60
 WEATHER_FORECAST_REFRESH_JOB = "weather_forecast_refresh"
-WEATHER_FORECAST_REFRESH_INTERVAL_MINUTES = 60
 WEATHER_HISTORY_BACKFILL_JOB = "weather_history_backfill"
 
 
@@ -297,45 +297,34 @@ def build_presence_watchdog_jobs(
     return jobs if watchdog_job is None else [watchdog_job, *jobs]
 
 
-def register_weather_observation_refresh_job(
-    scheduler: Scheduler,
+def weather_steps(
     weather: WeatherRetriever,
     mariadb: MariaDBClient,
-) -> Job:
-    return _schedule_refresh_job(
-        scheduler,
-        lambda s: s.every(WEATHER_OBSERVATION_REFRESH_INTERVAL_MINUTES).minutes,
-        WEATHER_OBSERVATION_REFRESH_JOB,
-        weather.refresh,
-        mariadb,
-    )
+    clock: Callable[[], datetime],
+) -> list[Step]:
+    def backfill() -> object:
+        try:
+            location = mariadb.read_weather_location()
+            if location is None:
+                return NOTHING_TO_DO
+            oldest = mariadb.oldest_weather_observation(
+                location_key(location.latitude, location.longitude)
+            )
+        except Exception as e:
+            # The error's text may carry SQL and values, so only describe it.
+            raise BackfillError(
+                f"Could not check stored weather history ({describe_error(e)})."
+            ) from None
+        if oldest is not None and oldest <= history_start():
+            return NOTHING_TO_DO
+        backfill_and_log(mariadb, clock)
+        return None
 
-
-def register_weather_forecast_refresh_job(
-    scheduler: Scheduler,
-    weather: WeatherRetriever,
-    mariadb: MariaDBClient,
-) -> Job:
-    return _schedule_refresh_job(
-        scheduler,
-        lambda s: s.every(WEATHER_FORECAST_REFRESH_INTERVAL_MINUTES).minutes,
-        WEATHER_FORECAST_REFRESH_JOB,
-        weather.refresh_forecast,
-        mariadb,
-    )
-
-
-def register_weather_jobs(
-    scheduler: Scheduler,
-    weather: WeatherRetriever,
-    mariadb: MariaDBClient,
-) -> tuple[Job, Job]:
-    # Always registered, whatever weather config is present: the Weather
-    # Location is derived lazily on each run (ADR-0028).
-    return (
-        register_weather_observation_refresh_job(scheduler, weather, mariadb),
-        register_weather_forecast_refresh_job(scheduler, weather, mariadb),
-    )
+    return [
+        Step(WEATHER_OBSERVATION_REFRESH_JOB, hourly(), weather.refresh),
+        Step(WEATHER_FORECAST_REFRESH_JOB, hourly(), weather.refresh_forecast),
+        Step(WEATHER_HISTORY_BACKFILL_JOB, every_tick(), backfill),
+    ]
 
 
 def run_pending_safely(scheduler: Scheduler) -> None:
@@ -354,59 +343,6 @@ def authenticate_at_startup(authenticator: HiveAuthenticator) -> None:
             "retrying against whatever auth state is persisted.",
             exc_info=True,
         )
-
-
-def run_weather_backfill_at_startup(
-    mariadb: MariaDBClient,
-    clock: Callable[[], datetime] = lambda: datetime.now(UTC),
-) -> threading.Thread | None:
-    # Gated on the data, not on a prior job_run: the backfill runs whenever the
-    # stored history for the current location doesn't reach back to the first
-    # hour of DEFAULT_START.
-    try:
-        location = mariadb.read_weather_location()
-        oldest = (
-            mariadb.oldest_weather_observation(
-                location_key(location.latitude, location.longitude)
-            )
-            if location is not None
-            else None
-        )
-    except Exception as e:
-        # An optional background task must not stop hive-app starting; the
-        # error's text may carry SQL and values, so only describe it.
-        logger.warning(
-            f"Could not check stored weather history ({describe_error(e)}); "
-            "skipping weather history backfill until the next restart."
-        )
-        return None
-    if location is None:
-        logger.info(
-            "No weather location is cached yet; the next restart will backfill "
-            "weather history once a location is resolved."
-        )
-        return None
-    if oldest is not None and oldest <= history_start():
-        logger.info(
-            f"Stored weather starts at or before {DEFAULT_START}; "
-            "skipping weather history backfill."
-        )
-        return None
-    if oldest is None:
-        logger.info(
-            "No stored weather for the current location; "
-            f"backfilling history from {DEFAULT_START}."
-        )
-    else:
-        logger.info(
-            f"Stored weather doesn't reach back to {DEFAULT_START}; "
-            "backfilling history."
-        )
-    return _run_with_backoff_in_background(
-        WEATHER_HISTORY_BACKFILL_JOB,
-        lambda: backfill_and_log(mariadb, clock),
-        mariadb,
-    )()
 
 
 def _build_weather_retriever(
@@ -471,8 +407,19 @@ def main() -> None:
     )
 
     weather = _build_weather_retriever(settings.location, mariadb)
-    register_weather_jobs(default_scheduler, weather, mariadb)
-    run_weather_backfill_at_startup(mariadb)
+
+    def clock() -> datetime:
+        return datetime.now(UTC)
+
+    tick = build_tick(
+        "hive-app",
+        weather_steps(weather, mariadb, clock),
+        mariadb,
+        clock,
+        settings.ntfy,
+        logger=logger,
+    )
+    threading.Thread(target=tick.run_forever, args=(time.sleep,), daemon=True).start()
 
     pihole = PiholeApiSource(settings.presence.pihole) if settings.presence else None
     build_presence_job(default_scheduler, mariadb, settings.presence, pihole)

@@ -248,7 +248,8 @@ Hive's real week before setting `on`.
 
 ### ntfy notifications (hive-app)
 
-hive-app sends three kinds of ntfy.sh alert. **Hive data lost** fires when no new heating
+hive-app sends four kinds of ntfy.sh alert: the three below, and an **Outage Alert** for
+its weather jobs (described after the table). **Hive data lost** fires when no new heating
 status has arrived for 30 minutes, whatever the cause (see
 [ADR-0031](.agent-docs/adr/0031-hive-data-lost-alert-replaces-the-reauth-alert.md), which
 replaced the re-authentication alerts of
@@ -286,6 +287,9 @@ down.
 | Heating unreachable | `hive-app: Hive heating unreachable` | `high` | `warning` | none |
 | Heating still unreachable (every 3 hours) | `hive-app: Hive heating still unreachable` | `high` | `warning` | none |
 | Heating reachable again | `hive-app: Hive heating reachable again` | `default` | `white_check_mark` | none |
+| Weather jobs overdue | `hive-app: jobs overdue` | `high` | `warning` | none |
+| Weather jobs still overdue (every 3 hours) | `hive-app: jobs still overdue` | `high` | `warning` | none |
+| Weather jobs recovered | `hive-app: jobs recovered` | `default` | `white_check_mark` | none |
 
 The body of a lost message gives how long data has been missing and the first line of
 the latest failed poll reason (posted to the public topic as is, so errors must not carry
@@ -300,6 +304,13 @@ One push lists every Overdue job as failing, skipped or not run; `octopus-app: j
 overdue` repeats every 3 hours; `octopus-app: jobs recovered` gives the outage length. It
 uses the optional `ntfy:` section of octopus-app's `config.yml` (same format and quiet
 hours) and sends nothing while octopus-app itself is stopped.
+
+hive-app sends the same Outage Alert, titled `hive-app: ...`, for its weather jobs only:
+the hourly observation and forecast refreshes, which run on a hive-app Tick at :05 and
+retry 10 minutes after a failure. The heating poll, presence and the watchdogs keep their
+own timers and alerts above
+([ADR-0047](.agent-docs/adr/0047-hive-app-runs-only-its-weather-jobs-on-a-tick.md)). It
+uses hive-app's existing `ntfy:` section.
 
 Separately, a daily job at 03:05 (configured timezone) logs a WARNING, with how long it has
 lasted, if the open presence period is No One Is Home. It is not an ntfy message and
@@ -421,10 +432,12 @@ ignores quiet hours.
 
 ### Backfilling weather history
 
-hive-app runs this automatically at startup whenever the stored weather history for the
-current Weather Location doesn't reach back to 2024-07-24 (recorded in `job_run` as
-`weather_history_backfill`). The same hand-run command fills hourly weather from
-Open-Meteo's archive, from 2024-07-24 or a chosen `--start`, for the cached Weather
+hive-app checks at every Tick (each :05, :15 and so on) whether the stored weather
+history for the current Weather Location reaches back to 2024-07-24, and runs this
+automatically when it doesn't (recorded in `job_run` as `weather_history_backfill`; a
+Tick with nothing to do writes no row). It starts on its own once a location is first
+cached, and a failed run is retried at the next Tick. The same hand-run command fills
+hourly weather from Open-Meteo's archive, from 2024-07-24 or a chosen `--start`, for the cached Weather
 Location. Rows are labelled `open-meteo-archive`, live rows are left untouched, and
 repeating a range is safe (rows are replaced, not duplicated).
 
@@ -436,8 +449,8 @@ docker exec hive-app python -m hive_app.weather_backfill --config-file /config/c
 - hive-app must have resolved a location first; the command never geocodes.
 - Chunks are fetched newest first. If a chunk fails, the message ends "Repeat from
   `<date>`" (the run's first day, since older chunks were never fetched); re-run with
-  `--start <date>`. An interrupted startup run needs no action: it leaves the oldest
-  stretch missing, so the next start runs it again.
+  `--start <date>`. An interrupted automatic run needs no action: it leaves the oldest
+  stretch missing, so the next Tick runs it again.
 - It finishes with a completeness report of hours per local day, up to yesterday.
 - After a database wipe or restore, the newest few days are refilled with the archive's
   provisional values; a week or so later, re-run with `--start` a fortnight back to

@@ -12,8 +12,8 @@ logger: Logger = getLogger(APP_LOGGER_NAME)
 
 
 class WeatherLocationUnavailableError(Exception):
-    """No Weather Location could be resolved. Propagates to the job wrapper,
-    which retries with backoff and records the job_run failure."""
+    """No Weather Location could be resolved. Propagates to the Tick, which
+    records the job_run failure and retries at the next Tick."""
 
 
 class WeatherLocationResolver:
