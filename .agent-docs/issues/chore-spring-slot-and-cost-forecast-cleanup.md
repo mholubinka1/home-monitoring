@@ -54,10 +54,10 @@ A new `MeterAgreements` object, built from one meter's agreements, owns the agre
 
 ### Acceptance criteria
 
-- [ ] Given a bounded and an open-ended agreement, when the agreement covering an instant is asked, then the one whose range contains it is returned, or none outside every range.
-- [ ] Given an instant in a gap between agreements, after the last one ends, or before the first begins, when the agreement for that slot is asked, then the latest agreement already begun (or the earliest, before the first) is returned.
-- [ ] Given a renewal onto the same product followed by a product change, when the start of the current tariff's usage is asked, then it is the start of the earliest consecutive same-product agreement.
-- [ ] Given the cost forecast now uses `MeterAgreements`, when the 85 frozen tests run, then they pass unchanged, including the "No … meter found" error text.
+- [x] Given a bounded and an open-ended agreement, when the agreement covering an instant is asked, then the one whose range contains it is returned, or none outside every range.
+- [x] Given an instant in a gap between agreements, after the last one ends, or before the first begins, when the agreement for that slot is asked, then the latest agreement already begun (or the earliest, before the first) is returned.
+- [x] Given a renewal onto the same product followed by a product change, when the start of the current tariff's usage is asked, then it is the start of the earliest consecutive same-product agreement.
+- [x] Given the cost forecast now uses `MeterAgreements`, when the 85 frozen tests run, then they pass unchanged, including the "No … meter found" error text.
 
 ---
 

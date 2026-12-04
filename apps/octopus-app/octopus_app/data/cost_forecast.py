@@ -7,6 +7,7 @@ from typing import Protocol
 
 from common import local_day
 from octopus_app.common.logging import APP_LOGGER_NAME, config
+from octopus_app.data.meter_agreements import MeterAgreements
 from octopus_app.data.model import (
     ConsumptionSummary,
     CostForecast,
@@ -228,36 +229,16 @@ class CostForecastRetriever:
             f"£{forecast.projected_total_cost}."
         )
 
-    def _agreement_covering(
-        self, energy: Energy, instant: datetime
-    ) -> Agreement | None:
+    def _agreements(self, energy: Energy) -> MeterAgreements:
         meter = next((m for m in self._client.meters if m.energy == energy), None)
         if meter is None:
             raise RuntimeError(
                 f"No {energy.name} meter found -- cannot compute a cost forecast."
             )
-        # The agreement whose [valid_from, valid_to) range contains instant,
-        # with valid_to=None treated as unbounded -- not "valid_to is None".
-        # Real Agile contracts renew as fixed one-year terms, so Octopus's API
-        # never returns valid_to=None for them, not even for the
-        # currently-active one; mirrors the range-containment predicate
-        # client.py's read_current_product_rate uses instead of requiring an
-        # open-ended row. Unlike that query, this doesn't order by valid_from
-        # on a tie: Octopus's data model doesn't produce overlapping
-        # agreements for one meter, so the first match in response order is
-        # taken as-is (see spec for this fix).
-        return next(
-            (
-                a
-                for a in meter.agreements
-                if a.valid_from <= instant
-                and (a.valid_to is None or instant < a.valid_to)
-            ),
-            None,
-        )
+        return MeterAgreements(meter.agreements)
 
     def _current_agreement(self, energy: Energy, as_of: datetime) -> Agreement:
-        agreement = self._agreement_covering(energy, as_of)
+        agreement = self._agreements(energy).covering(as_of)
         if agreement is None:
             raise RuntimeError(
                 f"No current agreement found for the {energy.name} meter as "
@@ -269,7 +250,7 @@ class CostForecastRetriever:
         # The agreement covering the day's midday -- the instant its standing
         # charge is read at (13:00 local on a spring-forward day) -- so a
         # tariff renewal part-way through a day is decided by midday.
-        agreement = self._agreement_covering(energy, local_midday(day))
+        agreement = self._agreements(energy).covering(local_midday(day))
         if agreement is None:
             raise RuntimeError(
                 f"No {energy.name} agreement covers {day} -- cannot compute a "
@@ -592,10 +573,10 @@ class CostForecastRetriever:
             variable_cost = TimeOfUseProjection(
                 self._client,
                 energy,
-                lambda slot: self._agreement_for_slot(energy, slot),
+                self._agreements(energy).for_slot,
                 as_of,
             ).variable_cost(
-                self._usage_since(energy, agreement),
+                self._agreements(energy).usage_since(agreement),
                 billing_period.end,
                 future_daily_kwh,
                 real_days,
@@ -615,46 +596,6 @@ class CostForecastRetriever:
         return [
             d for d in daily_costs if not d.is_gap_filled and d.date != as_of_local_date
         ]
-
-    def _agreement_for_slot(self, energy: Energy, slot: datetime) -> Agreement:
-        # The agreement covering the slot. In a gap between agreements, or
-        # past the end of the last one, the latest agreement that had begun
-        # by then, since a contract is expected to renew; before the first
-        # ever began, the first.
-        covering = self._agreement_covering(energy, slot)
-        if covering is not None:
-            return covering
-        meter = next(m for m in self._client.meters if m.energy == energy)
-        begun = [
-            a
-            for a in meter.agreements
-            if a.valid_from <= slot and not a.has_zero_or_negative_width
-        ]
-        if begun:
-            return max(begun, key=lambda a: a.valid_from)
-        return min(meter.agreements, key=lambda a: a.valid_from)
-
-    def _usage_since(self, energy: Energy, agreement: Agreement) -> datetime:
-        # Where the current tariff began: a contract renewed onto the same
-        # product (even after a gap) carries on the same tariff, so its usage
-        # history counts, back to the last agreement on a different product.
-        meter = next(m for m in self._client.meters if m.energy == energy)
-        earlier_agreements = sorted(
-            (
-                a
-                for a in meter.agreements
-                if a.valid_from < agreement.valid_from
-                and not a.has_zero_or_negative_width
-            ),
-            key=lambda a: a.valid_from,
-            reverse=True,
-        )
-        since = agreement.valid_from
-        for earlier in earlier_agreements:
-            if earlier.product_code != agreement.product_code:
-                break
-            since = earlier.valid_from
-        return since
 
     def _project_agile_variable_cost(
         self, billing_period_end: date, future_daily_kwh: Decimal, as_of: datetime
