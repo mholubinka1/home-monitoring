@@ -71,9 +71,10 @@ def test_the_steps_are_the_thirteen_jobs_in_order_with_their_due_times_and_needs
     every_four_hours = _london(2026, 7, 14, 8, 0)
     hour = _london(2026, 7, 14, 9, 0)
     four_local = _london(2026, 7, 14, 4, 0)
+    local_midnight = _london(2026, 7, 14, 0, 0)
 
     assert [(s.name, s.due(now), tuple(s.needs)) for s in steps] == [
-        ("day_ahead_forecast", None, ()),
+        ("day_ahead_forecast", local_midnight, ()),
         ("consumption_refresh", every_four_hours, ()),
         ("pricing_refresh", every_four_hours, ()),
         ("agile_forecast_refresh", hour, ()),
@@ -87,6 +88,7 @@ def test_the_steps_are_the_thirteen_jobs_in_order_with_their_due_times_and_needs
         ("heating_model_refresh", four_local, ("update_consumption_summary",)),
         ("prune_old_data", four_local, ("update_consumption_summary",)),
     ]
+    assert [s.name for s in steps if not s.remind] == ["day_ahead_forecast"]
 
 
 class _Clock:
@@ -165,7 +167,6 @@ def test_a_restart_between_ticks_runs_nothing_that_already_succeeded(
     mariadb_client: MariaDBClient,
 ) -> None:
     jobs = _Jobs()
-    jobs.room_forecast.refresh_day_ahead.return_value = False
     steps = jobs.steps()
     for step in steps:
         daily = step.due(datetime(2026, 12, 3, 18, 25, tzinfo=UTC)) == datetime(
@@ -188,7 +189,7 @@ def test_a_restart_between_ticks_runs_nothing_that_already_succeeded(
         for job_name, job in vars(jobs).items()
         for call in job.method_calls
     ]
-    assert calls == [("room_forecast", "refresh_day_ahead")]
+    assert not calls
     assert _row_count(mariadb_client) == rows_before
 
 
@@ -260,3 +261,21 @@ def test_the_daily_refetch_works_out_its_retention_window_when_it_runs(
     expected = (run_time - timedelta(days=REFRESH_CONFIG.retention)).date()
     assert kwargs["period_from"].date() == expected
     jobs.consumption.refresh.assert_not_called()
+
+
+def test_the_day_ahead_forecast_runs_at_00_05_local_and_not_again_after_a_success(
+    mariadb_client: MariaDBClient,
+) -> None:
+    # Given no Day-Ahead Forecast success since local midnight
+    jobs = _Jobs()
+    jobs.room_forecast.refresh_day_ahead.return_value = True
+    clock = _Clock()
+    tick = Tick(jobs.steps(), mariadb_client, clock)
+
+    # When the Tick runs at 00:05 and 00:15 local (BST, so 23:05 and 23:15 UTC)
+    _tick_at(tick, clock, _london(2026, 7, 15, 0, 5))
+    _tick_at(tick, clock, _london(2026, 7, 15, 0, 15))
+
+    # Then it runs at 00:05 only
+    jobs.room_forecast.refresh_day_ahead.assert_called_once()
+    assert _statuses(mariadb_client, "day_ahead_forecast") == ["success"]

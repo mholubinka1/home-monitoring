@@ -103,7 +103,12 @@ def build_steps(  # pylint: disable=too-many-arguments,too-many-locals
         _retrieve_full_window("Consumption backfill.", consumption, refresh_config)
 
     return [
-        Step(DAY_AHEAD_FORECAST_JOB, every_tick(), day_ahead),
+        Step(
+            DAY_AHEAD_FORECAST_JOB,
+            daily_at(datetime.time(0, 0)),
+            day_ahead,
+            remind=False,
+        ),
         Step(CONSUMPTION_REFRESH_JOB, every_refresh, consumption.refresh),
         Step(PRICING_REFRESH_JOB, every_refresh, pricing.refresh),
         Step(AGILE_FORECAST_REFRESH_JOB, hourly(), agile_forecast.refresh),

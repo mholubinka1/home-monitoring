@@ -23,7 +23,13 @@ def _line(job: OverdueJob) -> str:
 
 
 class OutageAlert:
-    """Tracks one outage at a time in memory; a restart forgets it (ADR-0046)."""
+    """Tracks one outage at a time in memory; a restart forgets it (ADR-0046).
+
+    State: `_began` is the earliest Due Time missed (the outage is open while it
+    is set); `_last_push` is when the open push or last reminder went out (None
+    means the outage was never announced); `_ended` is set while a recovered
+    notice is held back by quiet hours or a failed push.
+    """
 
     def __init__(
         self,
@@ -40,8 +46,14 @@ class OutageAlert:
         self._logger = logging.getLogger(__name__)
 
     def check(self, now: datetime, overdue: list[OverdueJob]) -> None:
-        """Follow the data on every Tick; quiet hours only hold sends back."""
+        """Follow the data on every Tick; quiet hours only hold sends back.
+
+        State is updated even in quiet hours so the outage length and the
+        recovery stay true to the data; what is due goes out at the first
+        non-quiet check.
+        """
         quiet = is_quiet(self._quiet_hours, now)
+        # A held recovered notice goes out before any new outage is handled.
         if self._ended is not None and not self._send_recovered(quiet):
             return
         if overdue:
@@ -58,7 +70,11 @@ class OutageAlert:
         body = "\n".join(_line(job) for job in overdue)
         if self._last_push is None:
             title, priority = "jobs overdue", "high"
-        elif now - self._last_push >= REMIND_EVERY:
+        # A Step with remind=False (the Day-Ahead Forecast) never prompts a
+        # reminder, but is listed when another job does.
+        elif now - self._last_push >= REMIND_EVERY and any(
+            job.remind for job in overdue
+        ):
             title, priority = "jobs still overdue", "high"
         else:
             return
@@ -71,7 +87,7 @@ class OutageAlert:
             self._last_push = now
 
     def _end(self, now: datetime, quiet: bool) -> None:
-        if self._last_push is None:  # never announced, so nothing to recover
+        if self._last_push is None:  # never announced, so nothing to announce
             self._began = None
             return
         self._ended = now

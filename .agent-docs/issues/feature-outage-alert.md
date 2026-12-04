@@ -112,8 +112,8 @@ A failed POST is logged and retried at the next Tick.
 
 ### Acceptance criteria
 
-- [ ] Given no Day-Ahead Forecast success since 00:00 local, when the Tick runs at 00:05, then it runs; after a success at 00:05, at 00:15 it does not run.
-- [ ] Given the Day-Ahead Forecast missed and Overdue since 02:05 (pushed at 08:05), when the Tick runs at 11:05, then no reminder; and when pricing_refresh is also Overdue at 11:05, then the reminder lists both.
-- [ ] Given a Day-Ahead-only outage, when the next night's run succeeds at 00:05, then one recovered notice is sent (held to 08:05 by quiet hours).
+- [x] Given no Day-Ahead Forecast success since 00:00 local, when the Tick runs at 00:05, then it runs; after a success at 00:05, at 00:15 it does not run.
+- [x] Given the Day-Ahead Forecast missed and Overdue since 02:05 (pushed at 08:05), when the Tick runs at 11:05, then no reminder; and when pricing_refresh is also Overdue at 11:05, then the reminder lists both.
+- [x] Given a Day-Ahead-only outage, when the next night's run succeeds at 00:05, then one recovered notice is sent (held to 08:05 by quiet hours).
 
 ---

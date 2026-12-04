@@ -17,7 +17,7 @@ from common.mariadb.client import MariaDBClientBase
 from common.mariadb.model import job_run
 from common.ntfy import NtfyClient, QuietHours
 from common.outage_alert import OutageAlert
-from common.tick import OverdueJob, Step, Tick, hourly
+from common.tick import NOTHING_TO_DO, OverdueJob, Step, Tick, daily_at, hourly
 
 TOPIC_URL = "https://ntfy.sh/home-monitoring-outage-alert-test"
 TEN_MINUTES = timedelta(minutes=10)
@@ -38,7 +38,11 @@ def _utc(*args: int) -> datetime:
 
 
 def _seed_run(
-    mariadb_client: MariaDBClientBase, name: str, status: str, ran_at: datetime
+    mariadb_client: MariaDBClientBase,
+    name: str,
+    status: str,
+    ran_at: datetime,
+    error: str | None = None,
 ) -> None:
     with mariadb_client.session_write_scope() as session:
         session.add(
@@ -46,6 +50,7 @@ def _seed_run(
                 job_name=name,
                 status=status,
                 ran_at=ran_at.astimezone(UTC).replace(tzinfo=None),
+                error_message=error,
             )
         )
 
@@ -416,3 +421,102 @@ def test_a_push_that_fails_is_sent_at_the_next_tick(
 
     # Then the open push is attempted at 12:05 and delivered at 12:15, once
     assert _titles() == ["octopus-app: jobs overdue", "octopus-app: jobs overdue"]
+
+
+def _day_ahead_missed_on_7_december(clock: _Clock) -> Step:
+    """The Day-Ahead Forecast: fails from 00:00 to 01:00 local on 7 Dec, finds
+    nothing to do for the rest of that day, and succeeds the next midnight."""
+
+    def run() -> object:
+        if clock.now >= _utc(2026, 12, 8, 0, 0):
+            return None
+        if clock.now.hour == 0:
+            raise RuntimeError("Day-ahead forecast not calculated")
+        return NOTHING_TO_DO
+
+    return Step("day_ahead_forecast", daily_at(time(0, 0)), run, remind=False)
+
+
+@responses.activate
+def test_a_missed_day_ahead_forecast_on_its_own_is_pushed_once_and_never_reminded(
+    mariadb_client: MariaDBClientBase,
+) -> None:
+    # Given the Day-Ahead Forecast missed on 7 Dec (Overdue from 02:05, pushed
+    # at 08:05 after quiet hours)
+    responses.add(responses.POST, TOPIC_URL, status=200)
+    _seed_run(mariadb_client, "day_ahead_forecast", "success", _utc(2026, 12, 6, 0, 5))
+    clock = _Clock()
+    tick = _watched_tick(
+        mariadb_client, [_day_ahead_missed_on_7_december(clock)], clock, NIGHT
+    )
+
+    # When the Tick runs every ten minutes until 21:55
+    _tick_every_ten_minutes(
+        tick, clock, _utc(2026, 12, 7, 0, 5), _utc(2026, 12, 7, 21, 55)
+    )
+
+    # Then only the 08:05 push is sent
+    assert _titles() == ["octopus-app: jobs overdue"]
+    assert _bodies() == [
+        "day_ahead_forecast: failing (Day-ahead forecast not calculated)"
+    ]
+
+
+@responses.activate
+def test_a_reminder_lists_the_missed_day_ahead_forecast_when_another_job_is_overdue(
+    mariadb_client: MariaDBClientBase,
+) -> None:
+    # Given the Day-Ahead Forecast failed at 00:55 on 7 Dec (pushed at 08:05),
+    # and pricing failing since its 09:00 Due Time (Overdue from 11:05)
+    responses.add(responses.POST, TOPIC_URL, status=200)
+    _seed_run(mariadb_client, "day_ahead_forecast", "success", _utc(2026, 12, 6, 0, 5))
+    _seed_run(
+        mariadb_client,
+        "day_ahead_forecast",
+        "failure",
+        _utc(2026, 12, 7, 0, 55),
+        "Day-ahead forecast not calculated",
+    )
+    _seed_run(mariadb_client, "pricing_refresh", "success", _utc(2026, 12, 7, 8, 5))
+    clock = _Clock()
+    steps = [
+        _day_ahead_missed_on_7_december(clock),
+        Step("pricing_refresh", hourly(), _failing("HTTP 503")),
+    ]
+    tick = _watched_tick(mariadb_client, steps, clock, NIGHT)
+
+    # When the Tick runs every ten minutes until 11:05
+    _tick_every_ten_minutes(
+        tick, clock, _utc(2026, 12, 7, 8, 5), _utc(2026, 12, 7, 11, 5)
+    )
+
+    # Then the 11:05 reminder lists both
+    assert _titles() == ["octopus-app: jobs overdue", "octopus-app: jobs still overdue"]
+    assert _bodies()[1] == (
+        "day_ahead_forecast: failing (Day-ahead forecast not calculated)\n"
+        "pricing_refresh: failing (HTTP 503)"
+    )
+
+
+@responses.activate
+def test_a_day_ahead_only_outage_recovers_the_next_night_with_the_notice_held_to_8(
+    mariadb_client: MariaDBClientBase,
+) -> None:
+    # Given the Day-Ahead Forecast missed on 7 Dec (pushed at 08:05) and
+    # calculated at 00:05 on 8 Dec
+    responses.add(responses.POST, TOPIC_URL, status=200)
+    _seed_run(mariadb_client, "day_ahead_forecast", "success", _utc(2026, 12, 6, 0, 5))
+    clock = _Clock()
+    tick = _watched_tick(
+        mariadb_client, [_day_ahead_missed_on_7_december(clock)], clock, NIGHT
+    )
+
+    # When the Tick runs every ten minutes until 07:55 on 8 Dec
+    _tick_every_ten_minutes(
+        tick, clock, _utc(2026, 12, 7, 0, 5), _utc(2026, 12, 8, 7, 55)
+    )
+
+    # Then the recovered notice waits for the 08:05 Tick
+    assert _titles() == ["octopus-app: jobs overdue"]
+    _tick_at(tick, clock, _utc(2026, 12, 8, 8, 5))
+    assert _titles() == ["octopus-app: jobs overdue", "octopus-app: jobs recovered"]

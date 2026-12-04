@@ -10,6 +10,12 @@ There is one Worker, so steps never overlap: a Tick that finds the Worker still
 busy is skipped with a WARNING. A step whose needs lack a success since its own
 Due Time is recorded as "skipped" and stays due. Outcomes land in job_run, so
 a restart resumes from the recorded successes. See ADR-0045.
+
+A step is Overdue when its Due Time as at OVERDUE_AFTER ago still has no
+success: the Tick has had that long to run it. At the start of every tick, even
+one skipped as busy, `overdue(now)` is handed to the optional `on_tick` hook, so
+an alert sees a stuck Worker too; a hook that raises is logged and never stops
+the Tick. See ADR-0046.
 """
 
 import logging
@@ -97,6 +103,7 @@ class Step:
     due: DueRule
     run: Callable[[], Any]
     needs: Sequence[str] = ()
+    remind: bool = True
 
 
 @dataclass(frozen=True)
@@ -107,6 +114,7 @@ class OverdueJob:
     due_time: datetime
     status: str
     error: str | None
+    remind: bool = True
 
 
 class _Store(Protocol):
@@ -196,7 +204,7 @@ class Tick:
             row = self._store.latest_job_run(step.name, due_time)
             status, error = row if row is not None else ("not run", None)
             status = {"failure": "failing"}.get(status, status)
-            jobs.append(OverdueJob(step.name, due_time, status, error))
+            jobs.append(OverdueJob(step.name, due_time, status, error, step.remind))
         return jobs
 
     def submit(self, step: Step) -> threading.Thread | None:
