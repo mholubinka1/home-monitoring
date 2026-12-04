@@ -298,6 +298,22 @@ class MariaDBClientBase:
             )
             return {name: ran_at.replace(tzinfo=UTC) for name, ran_at in rows}
 
+    def latest_job_run(
+        self, job_name: str, since: datetime
+    ) -> tuple[str, str | None] | None:
+        """(status, error_message) of the job's newest row at or after `since`."""
+        with self.session_read_scope() as session:
+            row = (
+                session.query(job_run.status, job_run.error_message)
+                .filter(
+                    job_run.job_name == job_name,
+                    job_run.ran_at >= since.astimezone(UTC).replace(tzinfo=None),
+                )
+                .order_by(job_run.ran_at.desc(), job_run.id.desc())
+                .first()
+            )
+            return (row.status, row.error_message) if row is not None else None
+
     def record_job_run(
         self,
         job_name: str,

@@ -4,7 +4,7 @@ from datetime import UTC, datetime, time, timedelta
 import pytest
 import responses
 
-from hive_app.common.config import QuietHours
+from common.ntfy import QuietHours
 from hive_app.data.mysql.client import MariaDBClient
 from hive_app.data.notify import NtfyDataNotifier
 from hive_app.data.presence_watchdog import PresenceWatchdog, warn_if_house_empty
@@ -56,7 +56,7 @@ class FakeNotifier:
         self.sent.append(("restored", outage, False))
 
 
-def test_a_reminder_follows_an_hour_after_the_alert_and_not_earlier(
+def test_a_reminder_follows_three_hours_after_the_alert_and_not_earlier(
     mariadb_client: MariaDBClient,
 ) -> None:
     notifier = FakeNotifier()
@@ -64,9 +64,9 @@ def test_a_reminder_follows_an_hour_after_the_alert_and_not_earlier(
     _open_period(mariadb_client, "unknown", NOW - timedelta(minutes=31))
 
     watchdog.check(NOW)
-    watchdog.check(NOW + timedelta(minutes=59))
+    watchdog.check(NOW + timedelta(minutes=179))
     assert [kind for kind, _, _ in notifier.sent] == ["lost"]
-    watchdog.check(NOW + timedelta(minutes=60))
+    watchdog.check(NOW + timedelta(minutes=180))
 
     assert [(kind, reminder) for kind, _, reminder in notifier.sent] == [
         ("lost", False),
@@ -191,7 +191,7 @@ def test_an_unseen_outage_end_is_reported_before_the_next_outage_alert(
 
 
 @responses.activate
-def test_the_hourly_reminder_is_titled_still_lost(
+def test_the_reminder_is_titled_still_lost(
     mariadb_client: MariaDBClient,
 ) -> None:
     responses.add(responses.POST, TOPIC_URL, status=200)
@@ -199,7 +199,7 @@ def test_the_hourly_reminder_is_titled_still_lost(
     _open_period(mariadb_client, "unknown", NOW - timedelta(minutes=31))
 
     watchdog.check(NOW)
-    watchdog.check(NOW + timedelta(minutes=60))
+    watchdog.check(NOW + timedelta(minutes=180))
 
     assert [call.request.headers["Title"] for call in responses.calls] == [
         "hive-app: presence signal lost",

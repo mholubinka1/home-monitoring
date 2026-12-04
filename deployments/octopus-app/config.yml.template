@@ -44,6 +44,21 @@ mariadb:
 #     start: "08:30"
 #     end: "23:00"
 
+# Optional: ntfy.sh topic for the octopus-app Outage Alert (a push when a Tick job
+# is Overdue, and a notice when it recovers). Omit this section and no alert is
+# sent; the app logs a warning at startup. ntfy.sh topics are public -- the GUID
+# is the only secret, so keep the real URL only in the Pi's config.yml.
+# Generate one with: uuidgen | tr -d '-' | tr 'A-F' 'a-f'
+#
+# quiet_hours (optional): nothing is sent between start and end, in the
+# `timezone` above. Default 22:00 to 08:00. Write the times in quotes -- YAML
+# reads an unquoted 22:00 as a number.
+# ntfy:
+#   topic_url: https://ntfy.sh/home-monitoring-octopus-outage-<32 lowercase hex chars>
+#   quiet_hours:
+#     start: "22:00"
+#     end: "08:00"
+
 data_refresh:
   retention_days: 45
   refresh_interval_hours: 1

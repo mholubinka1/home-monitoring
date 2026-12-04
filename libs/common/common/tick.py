@@ -10,6 +10,12 @@ There is one Worker, so steps never overlap: a Tick that finds the Worker still
 busy is skipped with a WARNING. A step whose needs lack a success since its own
 Due Time is recorded as "skipped" and stays due. Outcomes land in job_run, so
 a restart resumes from the recorded successes. See ADR-0045.
+
+A step is Overdue when its Due Time as at OVERDUE_AFTER ago still has no
+success: the Tick has had that long to run it. At the start of every tick, even
+one skipped as busy, `overdue(now)` is handed to the optional `on_tick` hook, so
+an alert sees a stuck Worker too; a hook that raises is logged and never stops
+the Tick. See ADR-0046.
 """
 
 import logging
@@ -20,6 +26,9 @@ from datetime import UTC, datetime, time, timedelta
 from typing import Any, Protocol
 
 from common.local_day import get_local_timezone
+
+# A step is Overdue when its Due Time as at this long ago still has no success.
+OVERDUE_AFTER = timedelta(hours=2)
 
 # A step returns this to say it checked and had nothing to do: no job_run row.
 NOTHING_TO_DO = object()
@@ -94,9 +103,25 @@ class Step:
     due: DueRule
     run: Callable[[], Any]
     needs: Sequence[str] = ()
+    remind: bool = True
+
+
+@dataclass(frozen=True)
+class OverdueJob:
+    """An Overdue step; status is "failing", "skipped" or "not run"."""
+
+    name: str
+    due_time: datetime
+    status: str
+    error: str | None
+    remind: bool = True
 
 
 class _Store(Protocol):
+    def latest_job_run(
+        self, job_name: str, since: datetime
+    ) -> tuple[str, str | None] | None: ...
+
     def latest_successes(self, job_names: Sequence[str]) -> dict[str, datetime]: ...
 
     def record_job_run(
@@ -139,7 +164,9 @@ class Tick:
         store: _Store,
         clock: Callable[[], datetime],
         logger: logging.Logger | None = None,
+        on_tick: Callable[[datetime, list[OverdueJob]], None] | None = None,
     ) -> None:
+        self._on_tick = on_tick
         self._steps = list(steps)
         self._store = store
         self._clock = clock
@@ -149,6 +176,11 @@ class Tick:
 
     def tick(self, now: datetime) -> threading.Thread | None:
         """Hand the due steps to the Worker; None if busy (logged) or none due."""
+        if self._on_tick is not None:
+            try:
+                self._on_tick(now, self.overdue(now))
+            except Exception:  # pylint: disable=broad-exception-caught
+                self._logger.exception("on_tick failed.")
         if self._busy():
             self._logger.warning(
                 "Tick at %s skipped: worker still running %s.", now, self._running
@@ -159,6 +191,26 @@ class Tick:
         if not due:
             return None
         return self._start(due, last, now)
+
+    def overdue(self, now: datetime) -> list[OverdueJob]:
+        """Steps whose Due Time as at now - OVERDUE_AFTER has no success since.
+
+        Steps due on every tick have no Due Time, so they are never Overdue.
+        """
+        then = now - OVERDUE_AFTER
+        last = self._store.latest_successes([s.name for s in self._steps])
+        jobs = []
+        for step in self._steps:
+            due_time = step.due(then)
+            if due_time is None or not _is_due(step, then, last.get(step.name)):
+                continue
+            row = self._store.latest_job_run(step.name, due_time)
+            status, error = row if row is not None else ("not run", None)
+            if status == "success":  # landed after the snapshot above was read
+                continue
+            status = {"failure": "failing"}.get(status, status)
+            jobs.append(OverdueJob(step.name, due_time, status, error, step.remind))
+        return jobs
 
     def submit(self, step: Step) -> threading.Thread | None:
         """Run one step on the Worker now, without a due check; None if busy."""

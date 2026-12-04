@@ -4,11 +4,14 @@ import logging.config
 import sys
 import threading
 import time
+from collections.abc import Callable
 from datetime import datetime as dt
 from datetime import timedelta
 from logging import Logger, getLogger
 
 from common import local_day
+from common.ntfy import NtfyClient, NtfySettings
+from common.outage_alert import OutageAlert
 from common.tick import (
     NOTHING_TO_DO,
     Step,
@@ -100,7 +103,12 @@ def build_steps(  # pylint: disable=too-many-arguments,too-many-locals
         _retrieve_full_window("Consumption backfill.", consumption, refresh_config)
 
     return [
-        Step(DAY_AHEAD_FORECAST_JOB, every_tick(), day_ahead),
+        Step(
+            DAY_AHEAD_FORECAST_JOB,
+            daily_at(datetime.time(0, 0)),
+            day_ahead,
+            remind=False,
+        ),
         Step(CONSUMPTION_REFRESH_JOB, every_refresh, consumption.refresh),
         Step(PRICING_REFRESH_JOB, every_refresh, pricing.refresh),
         Step(AGILE_FORECAST_REFRESH_JOB, hourly(), agile_forecast.refresh),
@@ -119,6 +127,22 @@ def build_steps(  # pylint: disable=too-many-arguments,too-many-locals
         Step(HEATING_MODEL_JOB, daily, heating.refresh, (CONSUMPTION_SUMMARY_JOB,)),
         Step(PRUNE_OLD_DATA_JOB, daily, pruner.run, (CONSUMPTION_SUMMARY_JOB,)),
     ]
+
+
+def build_tick(
+    steps: list[Step],
+    mariadb: MariaDBClient,
+    clock: Callable[[], dt],
+    ntfy: NtfySettings | None,
+) -> Tick:
+    """The Tick, with the Outage Alert as its on_tick hook when ntfy is set."""
+    if ntfy is None or not ntfy.topic_url:
+        logger.warning(
+            "ntfy is not configured; octopus-app will not send an Outage Alert."
+        )
+        return Tick(steps, mariadb, clock=clock, logger=logger)
+    alert = OutageAlert("octopus-app", NtfyClient(ntfy.topic_url), ntfy.quiet_hours)
+    return Tick(steps, mariadb, clock=clock, logger=logger, on_tick=alert.check)
 
 
 def startup(
@@ -219,8 +243,8 @@ def main() -> None:
         heating=HeatingModelJob(client.mariadb),
         pruner=DataPruner(client.mariadb, refresh_config.retention),
     )
-    tick = Tick(
-        steps, client.mariadb, clock=lambda: dt.now(datetime.UTC), logger=logger
+    tick = build_tick(
+        steps, client.mariadb, lambda: dt.now(datetime.UTC), settings.ntfy
     )
     run_startup_steps(tick, steps, ConsumptionSummaryBackfill(client), client.mariadb)
     tick.run_forever(time.sleep)

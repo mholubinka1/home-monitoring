@@ -10,7 +10,7 @@ from datetime import UTC, datetime, time, timedelta
 import pytest
 import responses
 
-from hive_app.common.config import QuietHours
+from common.ntfy import QuietHours
 from hive_app.data.heating_watchdog import HeatingWatchdog
 from hive_app.data.model import HeatingStatus
 from hive_app.data.mysql.client import MariaDBClient
@@ -23,9 +23,13 @@ TOPIC_URL = "https://ntfy.sh/home-monitoring-heating-ntfy-test"
 class FakeNotifier:
     def __init__(self) -> None:
         self.sent: list[tuple[str, timedelta, str]] = []
+        self.reminders: list[bool] = []
 
-    def notify_heating_unreachable(self, age: timedelta, reason: str) -> None:
+    def notify_heating_unreachable(
+        self, age: timedelta, reason: str, reminder: bool = False
+    ) -> None:
         self.sent.append(("unreachable", age, reason))
+        self.reminders.append(reminder)
 
     def notify_heating_reachable(self, outage: timedelta) -> None:
         self.sent.append(("reachable", outage, ""))
@@ -109,7 +113,7 @@ def test_no_second_alert_is_sent_while_hive_stays_unreachable(
     assert [kind for kind, _, _ in notifier.sent] == ["unreachable"]
 
 
-def test_a_spell_longer_than_the_window_is_not_alerted_again(
+def test_a_spell_longer_than_the_window_is_reminded_not_alerted_as_new(
     mariadb_client: MariaDBClient,
 ) -> None:
     # Given an alert was sent for a spell offline since 31 minutes ago
@@ -131,8 +135,10 @@ def test_a_spell_longer_than_the_window_is_not_alerted_again(
     )
     watchdog.check(later)
 
-    # Then no second alert is sent
-    assert [kind for kind, _, _ in notifier.sent] == ["unreachable"]
+    # Then the second push is a reminder of the same spell, not a new alert,
+    # and it counts the spell's real age, not the 7 days of polls read
+    assert notifier.reminders == [False, True]
+    assert notifier.sent[1][1] == timedelta(days=8, minutes=31)
 
 
 def test_one_reachable_notice_follows_an_alert_when_hive_is_back(
@@ -263,3 +269,35 @@ def test_a_reachable_poll_stored_mid_check_does_not_re_alert_the_ended_spell(
 
     # Then the ended spell is not alerted again
     assert [kind for kind, _, _ in notifier.sent].count("unreachable") == 1
+
+
+@responses.activate
+def test_a_still_unreachable_reminder_follows_three_hours_after_the_alert(
+    mariadb_client: MariaDBClient,
+) -> None:
+    # Given an alert was sent for a spell offline since 31 minutes ago
+    responses.add(responses.POST, TOPIC_URL, status=200)
+    _store_polls(mariadb_client, NOW - timedelta(hours=1), NOW - timedelta(minutes=33))
+    _store_polls(mariadb_client, NOW - timedelta(minutes=31), NOW, online=False)
+    watchdog = HeatingWatchdog(mariadb_client, NtfyDataNotifier(TOPIC_URL))
+    watchdog.check(NOW)
+
+    # When polls stay offline for three more hours, then Hive comes back
+    still = NOW + timedelta(hours=3)
+    _store_polls(mariadb_client, NOW + timedelta(minutes=2), still, online=False)
+    watchdog.check(still - timedelta(minutes=1))
+    watchdog.check(still)
+    back = still + timedelta(minutes=2)
+    _store_polls(mariadb_client, back, back)
+    watchdog.check(back)
+
+    # Then one reminder comes at three hours, followed by one reachable notice
+    assert [call.request.headers["Title"] for call in responses.calls] == [
+        "hive-app: Hive heating unreachable",
+        "hive-app: Hive heating still unreachable",
+        "hive-app: Hive heating reachable again",
+    ]
+    reminder = responses.calls[1].request
+    assert reminder.headers["Priority"] == "high"
+    assert reminder.body is not None
+    assert "for 3 hours 31 minutes" in reminder.body.decode("utf-8")

@@ -1,6 +1,6 @@
 # hive-app runbook: Hive data lost
 
-hive-app sends the ntfy alert **hive-app: Hive data lost** when no new heating status has arrived for 30 minutes (see [ADR-0031](../../.agent-docs/adr/0031-hive-data-lost-alert-replaces-the-reauth-alert.md)). The message names the latest failed poll reason. Most outages heal by themselves; wait for the hourly reminder before acting. If the reason says Hive's persisted session can no longer be resumed, Hive no longer recognises the remembered device and a fresh interactive login is needed, which may involve a live SMS 2FA code: follow **Recover** below. For any other reason (for example `'NoneType' object has no attribute 'get'`, or a Hive API timeout), check `docker logs hive-app` and `job_run`, and Hive's own status. A headless container cannot read an SMS, so the login is an interactive step you run on the Pi.
+hive-app sends the ntfy alert **hive-app: Hive data lost** when no new heating status has arrived for 30 minutes (see [ADR-0031](../../.agent-docs/adr/0031-hive-data-lost-alert-replaces-the-reauth-alert.md)). The message names the latest failed poll reason. Most outages heal by themselves; wait for the reminder, 3 hours later, before acting. If the reason says Hive's persisted session can no longer be resumed, Hive no longer recognises the remembered device and a fresh interactive login is needed, which may involve a live SMS 2FA code: follow **Recover** below. For any other reason (for example `'NoneType' object has no attribute 'get'`, or a Hive API timeout), check `docker logs hive-app` and `job_run`, and Hive's own status. A headless container cannot read an SMS, so the login is an interactive step you run on the Pi.
 
 ## Recover
 
@@ -45,7 +45,7 @@ hive-app sends these ntfy notifications about Hive data, all to the secret topic
 | Notification | Title | Priority | Tags | Click |
 | --- | --- | --- | --- | --- |
 | Data lost | `hive-app: Hive data lost` | `high` | `warning` | this runbook |
-| Still lost (hourly) | `hive-app: Hive data still lost` | `high` | `warning` | this runbook |
+| Still lost (every 3 hours) | `hive-app: Hive data still lost` | `high` | `warning` | this runbook |
 | Data restored | `hive-app: Hive data restored` | `default` | `white_check_mark` | none |
 
 ## Why this is manual

@@ -16,6 +16,7 @@ from pydantic import (
 
 from common.config import MariaDBSettings
 from common.local_day import DEFAULT_TIMEZONE, validate_timezone
+from common.ntfy import NtfySettings
 from octopus_app.common.logging import APP_LOGGER_NAME, config
 
 logging.config.dictConfig(config)
@@ -109,6 +110,7 @@ class ApplicationSettings(BaseModel):
     refresh_settings: RefreshSettings = Field(alias="data_refresh")
     timezone: str = DEFAULT_TIMEZONE
     comfort_windows: ComfortWindows = ComfortWindows()
+    ntfy: NtfySettings | None = None
 
     @field_validator("timezone")
     @classmethod

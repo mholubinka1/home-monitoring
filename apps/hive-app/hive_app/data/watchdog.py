@@ -3,16 +3,14 @@ from datetime import datetime, timedelta
 from logging import Logger, getLogger
 from typing import Protocol
 
-from hive_app.common.config import QuietHours
+from common.ntfy import REMIND_EVERY, QuietHours, is_quiet
 from hive_app.common.logging import APP_LOGGER_NAME, config
 from hive_app.data.mysql.client import MariaDBClient
-from hive_app.data.quiet_hours import is_quiet
 
 logging.config.dictConfig(config)
 logger: Logger = getLogger(APP_LOGGER_NAME)
 
 LOST_AFTER = timedelta(minutes=30)
-REMIND_EVERY = timedelta(minutes=60)
 # The poll job whose failures explain a gap; main.py schedules and records it.
 HEATING_REFRESH_JOB = "heating_refresh"
 

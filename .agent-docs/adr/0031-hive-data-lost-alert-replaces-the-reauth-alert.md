@@ -1,6 +1,6 @@
 # Alert on stale Hive data, not on a re-authentication failure
 
-Status: accepted (supersedes the alert timing and message set in [ADR-0018](0018-ntfy-for-hive-reauth-alerting.md))
+Status: accepted (supersedes the alert timing and message set in [ADR-0018](0018-ntfy-for-hive-reauth-alerting.md)); the hourly repeat is amended to every 3 hours by [ADR-0046](0046-octopus-app-alerts-once-per-outage-when-a-tick-job-is-more-than-2-hours-overdue.md)
 
 hive-app's ntfy alert fired on the first re-authentication failure, yet the 2026-11-02 incident healed unaided after 101 minutes with no SMS login, and the two worst outages (2026-10-20 to 10-28, 7.6 days; 2026-10-29, 4 hours) failed with `'NoneType' object has no attribute 'get'` and raised no alert at all. We now alert on the symptom the owner cares about: the newest `heating_status` row is more than 30 minutes old. A job checks this every minute against MariaDB, so any cause is covered and the clock survives a restart. It sends one "Hive data lost" push (the body names the age and the latest failed `heating_refresh` reason from `job_run`, and links the runbook), repeats hourly while data is missing, and sends one "recovered" notice with the outage length once data returns, only if a lost alert was sent. Nothing is sent between `ntfy.quiet_hours.start` and `ntfy.quiet_hours.end` (default 22:00 to 08:00 local); held messages go out when the window ends, and an outage that starts and heals inside it sends nothing.
 

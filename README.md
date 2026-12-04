@@ -255,10 +255,11 @@ replaced the re-authentication alerts of
 [ADR-0018](.agent-docs/adr/0018-ntfy-for-hive-reauth-alerting.md)); every other failure
 stays on `job_run` and the dashboard. **Presence signal lost** fires when the open
 presence period has been Presence Unknown for 30 minutes (Pi-hole can't be read), when a
-`presence` section is configured. **Hive heating unreachable** fires once when the stored
+`presence` section is configured. **Hive heating unreachable** fires when the stored
 polls have shown the heating product offline (`heating_status.online` false) or in mode
 OFF for 30 minutes, when `comfort_schedule.control` is `on` (the Comfort Schedule can't
-take effect then); one "reachable again" notice follows when a poll is reachable. The Hive
+take effect then); it repeats every 3 hours, and one "reachable again" notice follows when
+a poll is reachable. The Hive
 job checks the newest `heating_status` row every minute, so it works across restarts. It does not fire if the hive-app container itself is
 down.
 
@@ -277,11 +278,14 @@ down.
 | Notification | Title | Priority | Tags | Click |
 | --- | --- | --- | --- | --- |
 | Data lost | `hive-app: Hive data lost` | `high` | `warning` | the [runbook](deployments/hive-app/REAUTH_RUNBOOK.md) on `main` |
-| Still lost (hourly) | `hive-app: Hive data still lost` | `high` | `warning` | the runbook |
+| Still lost (every 3 hours) | `hive-app: Hive data still lost` | `high` | `warning` | the runbook |
 | Data restored | `hive-app: Hive data restored` | `default` | `white_check_mark` | none |
 | Presence signal lost | `hive-app: presence signal lost` | `high` | `warning` | none |
-| Presence signal still lost (hourly) | `hive-app: presence signal still lost` | `high` | `warning` | none |
+| Presence signal still lost (every 3 hours) | `hive-app: presence signal still lost` | `high` | `warning` | none |
 | Presence signal restored | `hive-app: presence signal restored` | `default` | `white_check_mark` | none |
+| Heating unreachable | `hive-app: Hive heating unreachable` | `high` | `warning` | none |
+| Heating still unreachable (every 3 hours) | `hive-app: Hive heating still unreachable` | `high` | `warning` | none |
+| Heating reachable again | `hive-app: Hive heating reachable again` | `default` | `white_check_mark` | none |
 
 The body of a lost message gives how long data has been missing and the first line of
 the latest failed poll reason (posted to the public topic as is, so errors must not carry
@@ -289,6 +293,13 @@ secrets). A restart forgets what was already sent: you may get one repeat "lost"
 and no "restored" message if the data returns before it. "Restored" is only sent after a lost message was actually delivered, and gives
 the outage length. The presence alerts follow the same rules, judged from the open
 presence period.
+
+octopus-app sends its own **Outage Alert** when a Tick job is Overdue: the Due Time it
+had 2 hours ago still has no success ([ADR-0046](.agent-docs/adr/0046-octopus-app-alerts-once-per-outage-when-a-tick-job-is-more-than-2-hours-overdue.md)).
+One push lists every Overdue job as failing, skipped or not run; `octopus-app: jobs still
+overdue` repeats every 3 hours; `octopus-app: jobs recovered` gives the outage length. It
+uses the optional `ntfy:` section of octopus-app's `config.yml` (same format and quiet
+hours) and sends nothing while octopus-app itself is stopped.
 
 Separately, a daily job at 03:05 (configured timezone) logs a WARNING, with how long it has
 lasted, if the open presence period is No One Is Home. It is not an ntfy message and

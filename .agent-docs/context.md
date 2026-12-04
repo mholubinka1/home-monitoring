@@ -126,6 +126,14 @@ _Avoid_: next run, schedule time
 The one background thread that runs the Tick's ordered list of due jobs, one at a time; while it is busy, a Tick is skipped ([ADR-0045](adr/0045-one-tick-with-a-single-worker-drives-octopus-apps-jobs.md)).
 _Avoid_: job thread, executor
 
+**Overdue Job**:
+An octopus-app Tick job whose Due Time as it stood 2 hours ago still has no success (an hourly job failing since 10:00 is Overdue at 12:05), whether its attempts are failing or being skipped. The Day-Ahead Forecast counts as due at 00:00 local.
+_Avoid_: stale job, failing job (a single failure is not Overdue)
+
+**Outage Alert**:
+The ntfy.sh message octopus-app sends while one or more jobs are Overdue Jobs: one push per outage listing each Overdue Job as failing, skipped or not run with its latest error, a reminder every 3 hours, and a recovered notice with the outage length when none is left. A missed Day-Ahead Forecast is pushed once and never reminded on its own. Nothing is sent during quiet hours. It cannot fire while octopus-app itself is stopped or hung ([ADR-0046](adr/0046-octopus-app-alerts-once-per-outage-when-a-tick-job-is-more-than-2-hours-overdue.md)).
+_Avoid_: job alert, Tick alert, alert (too general)
+
 **`ConsumptionRetriever`**:
 Orchestrates paginated consumption retrieval from Octopus and writes it to MariaDB, tracking the last-retrieved timestamp per energy type.
 _Avoid_: consumption service
@@ -336,11 +344,11 @@ The Daily Outdoor Temperature Band's indoor line: the mean `current_temp` of Hea
 _Avoid_: average indoor temperature (ambiguous with the all-day mean)
 
 **Hive Data Lost Notification**:
-The ntfy.sh message hive-app sends when the newest `heating_status` row is more than 30 minutes old, checked every minute. It repeats hourly while data is missing, followed by a recovered notice; nothing is sent during quiet hours. Recovery from a genuine re-authentication failure is operator-run via `python -m hive_app.login` ([ADR-0031](adr/0031-hive-data-lost-alert-replaces-the-reauth-alert.md)).
+The ntfy.sh message hive-app sends when the newest `heating_status` row is more than 30 minutes old, checked every minute. It repeats every 3 hours while data is missing, followed by a recovered notice; nothing is sent during quiet hours. Recovery from a genuine re-authentication failure is operator-run via `python -m hive_app.login` ([ADR-0031](adr/0031-hive-data-lost-alert-replaces-the-reauth-alert.md)).
 _Avoid_: re-auth alert (removed), alert (too general)
 
 **Presence Signal Lost Notification**:
-The ntfy.sh message hive-app sends when the open Presence Period has been Presence Unknown for more than 30 minutes, checked every minute. It repeats hourly, followed by a restored notice; nothing is sent during quiet hours. Not built without ntfy configured. Separate from the 03:05 warning, a log line only, written when the open period is No One Is Home.
+The ntfy.sh message hive-app sends when the open Presence Period has been Presence Unknown for more than 30 minutes, checked every minute. It repeats every 3 hours, followed by a restored notice; nothing is sent during quiet hours. Not built without ntfy configured. Separate from the 03:05 warning, a log line only, written when the open period is No One Is Home.
 _Avoid_: alert (too general)
 
 **Weather Observation**:
@@ -394,7 +402,7 @@ Whether Hive reports the heating product as reachable (`props.online`). While it
 _Avoid_: connected, available
 
 **Heating Unreachable**:
-A spell of stored polls in which Hive reports the heating product offline or in mode OFF, so the Comfort Schedule can't take effect. Once it lasts 30 minutes, with the Comfort Schedule on, hive-app sends one ntfy alert, and one notice when it ends.
+A spell of stored polls in which Hive reports the heating product offline or in mode OFF, so the Comfort Schedule can't take effect. Once it lasts 30 minutes, with the Comfort Schedule on, hive-app sends an ntfy alert, repeated every 3 hours, and one notice when it ends.
 _Avoid_: heating down, Hive outage (that is Hive data lost)
 
 **Hands Off**:

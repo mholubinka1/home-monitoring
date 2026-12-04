@@ -1,6 +1,5 @@
 import logging.config
 import sys
-from datetime import datetime, time
 from logging import Logger, getLogger
 from typing import Literal, Self
 
@@ -16,6 +15,7 @@ from pydantic import (
 
 from common.config import MariaDBSettings
 from common.local_day import DEFAULT_TIMEZONE, validate_timezone
+from common.ntfy import NtfySettings
 from hive_app.common.logging import APP_LOGGER_NAME, config
 
 logging.config.dictConfig(config)
@@ -26,34 +26,6 @@ class HiveSettings(BaseModel):
     username: str
     password: str
     auth_state_path: str = "/config/hive_auth_state.json"
-
-
-class QuietHours(BaseModel):
-    """The local-time window in which no ntfy message is sent (ADR-0031). It
-    may span midnight; equal start and end means there are no quiet hours.
-    Written as quoted "HH:MM" text: YAML reads an unquoted 22:00 as the
-    number 1320, which must not be mistaken for a time."""
-
-    start: time = time(22, 0)
-    end: time = time(8, 0)
-
-    @field_validator("start", "end", mode="before")
-    @classmethod
-    def _must_be_hh_mm_text(cls, value: object) -> time:
-        if isinstance(value, time):
-            return value
-        problem = f'must be quoted "HH:MM" text such as "22:00", got {value!r}'
-        if not isinstance(value, str):
-            raise ValueError(problem)  # noqa: TRY004 -- pydantic reports ValueError
-        try:
-            return datetime.strptime(value, "%H:%M").time()
-        except ValueError:
-            raise ValueError(problem) from None
-
-
-class NtfySettings(BaseModel):
-    topic_url: str
-    quiet_hours: QuietHours = QuietHours()
 
 
 class LocationSettings(BaseModel):
