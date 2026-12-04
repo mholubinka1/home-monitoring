@@ -1,3 +1,5 @@
+> Work complete — PR ready to merge.
+
 # Issues: chore-spring-slot-and-cost-forecast-cleanup
 
 ## Spring change drops the zero-length slot
