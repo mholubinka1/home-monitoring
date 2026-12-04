@@ -33,10 +33,10 @@ A `DayRates` object and a `local_midday` rule in the rate segments module own on
 
 ### Acceptance criteria
 
-- [ ] Given made-up rates published for the whole of a local day, when `DayRates` is asked, then it reports full cover and midday cover, and its variable cost is each segment's share of the kWh at that segment's rate.
-- [ ] Given rates published only from 00:00 to 12:00 local, when the variable cost is asked, then the uncovered hours are priced at that half's duration-weighted average rate.
-- [ ] Given a spring-forward day, when local midday is asked, then it is 13:00 local, and the standing charge comes from the segment covering it.
-- [ ] Given the cost forecast now prices gap days through `DayRates`, when the 85 frozen cost-forecast tests run, then they all pass unchanged.
+- [x] Given made-up rates published for the whole of a local day, when `DayRates` is asked, then it reports full cover and midday cover, and its variable cost is each segment's share of the kWh at that segment's rate.
+- [x] Given rates published only from 00:00 to 12:00 local, when the variable cost is asked, then the uncovered hours are priced at that half's duration-weighted average rate.
+- [x] Given a spring-forward day, when local midday is asked, then it is 13:00 local, and the standing charge comes from the segment covering it.
+- [x] Given the cost forecast now prices gap days through `DayRates`, when the 85 frozen cost-forecast tests run, then they all pass unchanged.
 
 ---
 

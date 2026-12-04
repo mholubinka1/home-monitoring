@@ -23,7 +23,7 @@ from octopus_app.data.octopus.model import (
     Rate,
     TariffType,
 )
-from octopus_app.data.rate_segments import day_segments, segments_fully_cover_day
+from octopus_app.data.rate_segments import DayRates, hours_between, local_midday
 from octopus_app.data.time_of_use_cost import TimeOfUseProjection
 
 logging.config.dictConfig(config)
@@ -60,10 +60,6 @@ def _decimal_from_float(value: float) -> Decimal:
     # calculation, so the conversion is done deliberately at this one shared
     # boundary rather than repeated ad hoc at each call site.
     return Decimal(str(value))
-
-
-def _hours_between(start: datetime, end: datetime) -> Decimal:
-    return _decimal_from_float((end - start).total_seconds()) / Decimal(3600)
 
 
 def project_daily_average_consumption(daily_totals_kwh: list[Decimal]) -> Decimal:
@@ -273,8 +269,7 @@ class CostForecastRetriever:
         # The agreement covering the day's midday -- the instant its standing
         # charge is read at (13:00 local on a spring-forward day) -- so a
         # tariff renewal part-way through a day is decided by midday.
-        midday = local_day.start_of_local_day(day) + timedelta(hours=12)
-        agreement = self._agreement_covering(energy, midday)
+        agreement = self._agreement_covering(energy, local_midday(day))
         if agreement is None:
             raise RuntimeError(
                 f"No {energy.name} agreement covers {day} -- cannot compute a "
@@ -416,23 +411,19 @@ class CostForecastRetriever:
         rates = self._client.read_product_rates_for_local_day(
             agreement.product_code, self._client.region_code, day
         )
-        day_start = local_day.start_of_local_day(day)
-        day_end = local_day.start_of_local_day(day + timedelta(days=1))
         # Rates can genuinely overlap (a documented, if rare, upstream data
         # anomaly) -- rather than resolving that two different ways (dedupe
         # for the standing charge, sum-everything for the variable cost,
-        # silently double-billing the overlapping window), the day is
-        # partitioned up front into non-overlapping segments, each already
-        # resolved to its single winning rate. Both the standing charge and
-        # the variable cost read from this one partition, so they can never
-        # again disagree about which rate covers which instant.
-        segments = day_segments(rates, day_start, day_end)
-        # Standing-charge-only day (today): only the rate at "midday" (12
-        # hours after the local day starts -- the same instant
-        # _midday_standing_charge reads, 13:00 local on a spring-forward
-        # day) is used, so only that needs to be published. Agile publishes
-        # to 23:00 UK local, an hour short of local midnight in BST.
-        if daily_kwh is None and not self._covers_midday(segments, day_start):
+        # silently double-billing the overlapping window), DayRates
+        # partitions the day up front into non-overlapping segments, each
+        # already resolved to its single winning rate. Both the standing
+        # charge and the variable cost read from this one partition, so they
+        # can never again disagree about which rate covers which instant.
+        day_rates = DayRates(rates, day)
+        # Standing-charge-only day (today): only the rate at local midday is
+        # used, so only that needs to be published. Agile publishes to 23:00
+        # UK local, an hour short of local midnight in BST.
+        if daily_kwh is None and not day_rates.covers_midday():
             raise RuntimeError(
                 f"No product_rate found for {agreement.product_code} "
                 f"on {day} -- the local-midday rate is missing, so "
@@ -440,32 +431,26 @@ class CostForecastRetriever:
                 "actual_cost_to_date."
             )
         rates_estimated = False
-        standing_segments, standing_start = segments, day_start
-        variable_cost = self._segments_variable_cost(segments, daily_kwh)
-        if daily_kwh is not None and not segments_fully_cover_day(
-            segments, day_start, day_end
-        ):
+        standing_rates = day_rates
+        variable_cost = (
+            day_rates.variable_cost(daily_kwh) if daily_kwh is not None else Decimal(0)
+        )
+        if daily_kwh is not None and not day_rates.fully_covered():
             # A past day needing a variable cost with an upstream rate hole
             # is estimated rather than failing the whole refresh (ADR-0026):
             # the uncovered hours are priced at the day's own time-weighted
-            # average published unit rate. Only what is genuinely missing is
-            # borrowed from the nearest earlier fully published day: the
-            # standing charge when no rate covers local midday, and the unit
-            # rate too when nothing is published for the day at all.
+            # average published unit rate (inside DayRates.variable_cost).
+            # Only what is genuinely missing is borrowed from the nearest
+            # earlier fully published day: the standing charge when no rate
+            # covers local midday, and the unit rate too when nothing is
+            # published for the day at all.
             rates_estimated = True
-            if not self._covers_midday(segments, day_start):
-                standing_segments, standing_start = self._nearest_earlier_full_day(
-                    agreement, day
-                )
-            if segments:
-                variable_cost += self._uncovered_variable_cost(
-                    segments, daily_kwh, day_start, day_end
-                )
-            else:
-                variable_cost = daily_kwh * self._average_unit_rate(standing_segments)
-            if not segments:
+            if not day_rates.covers_midday():
+                standing_rates = self._nearest_earlier_full_day(agreement, day)
+            if not day_rates.has_rates():
+                variable_cost = daily_kwh * standing_rates.average_unit_rate()
                 borrowed = "unit rate and standing charge"
-            elif not self._covers_midday(segments, day_start):
+            elif not day_rates.covers_midday():
                 borrowed = "standing charge"
             else:
                 borrowed = "nothing"
@@ -476,9 +461,7 @@ class CostForecastRetriever:
                 f"nearest earlier full day: {borrowed})."
             )
 
-        standing_charge = self._midday_standing_charge(
-            standing_segments, standing_start
-        )
+        standing_charge = standing_rates.standing_charge()
 
         return DailyCostSummary(
             date=day,
@@ -488,26 +471,21 @@ class CostForecastRetriever:
             rates_estimated=rates_estimated,
         )
 
-    def _nearest_earlier_full_day(
-        self, agreement: Agreement, day: date
-    ) -> tuple[list[tuple[datetime, datetime, Rate]], datetime]:
+    def _nearest_earlier_full_day(self, agreement: Agreement, day: date) -> DayRates:
         # Walks back one day at a time (never reaching `day` itself, so never
         # today) to the nearest day whose rates are fully published, and
-        # returns its segments and local start. Only that day's rates matter
-        # -- it may well be a consumption gap day itself.
+        # returns its rates. Only that day's rates matter -- it may well be a
+        # consumption gap day itself.
         for offset in range(1, RATE_FALLBACK_LOOKBACK_DAYS + 1):
             earlier_day = day - timedelta(days=offset)
-            earlier_start = local_day.start_of_local_day(earlier_day)
-            earlier_end = local_day.start_of_local_day(earlier_day + timedelta(days=1))
-            earlier_segments = day_segments(
+            earlier_rates = DayRates(
                 self._client.read_product_rates_for_local_day(
                     agreement.product_code, self._client.region_code, earlier_day
                 ),
-                earlier_start,
-                earlier_end,
+                earlier_day,
             )
-            if segments_fully_cover_day(earlier_segments, earlier_start, earlier_end):
-                return earlier_segments, earlier_start
+            if earlier_rates.fully_covered():
+                return earlier_rates
         raise RuntimeError(
             f"No product_rate found for {agreement.product_code} "
             f"on {day}, and no fully published day in the previous "
@@ -515,86 +493,6 @@ class CostForecastRetriever:
             "cannot compute actual_cost_to_date without silently omitting "
             "that day's standing charge or estimated variable cost."
         )
-
-    @staticmethod
-    def _covers_midday(
-        segments: list[tuple[datetime, datetime, Rate]], day_start: datetime
-    ) -> bool:
-        # Midday is 12 hours after the local day starts (13:00 local on a
-        # spring-forward day) -- the instant the standing charge is read at.
-        midday = day_start + timedelta(hours=12)
-        return any(start <= midday < end for start, end, _ in segments)
-
-    @staticmethod
-    def _published_hours(segments: list[tuple[datetime, datetime, Rate]]) -> Decimal:
-        return sum(
-            (_hours_between(start, end) for start, end, _ in segments), Decimal(0)
-        )
-
-    @staticmethod
-    def _average_unit_rate(
-        segments: list[tuple[datetime, datetime, Rate]],
-    ) -> Decimal:
-        # Time-weighted by duration, so an Agile day's expensive peak counts
-        # for as long as it was actually published.
-        weighted_rate = sum(
-            (
-                _hours_between(start, end) * rate.unit_rate
-                for start, end, rate in segments
-            ),
-            Decimal(0),
-        )
-        return weighted_rate / CostForecastRetriever._published_hours(segments)
-
-    @staticmethod
-    def _uncovered_variable_cost(
-        segments: list[tuple[datetime, datetime, Rate]],
-        daily_kwh: Decimal,
-        day_start: datetime,
-        day_end: datetime,
-    ) -> Decimal:
-        # Uncovered stretches are priced at the time-weighted average unit
-        # rate of the day's published segments (weight = duration), so the
-        # hole neither inflates nor deflates the day's cost.
-        average_rate = CostForecastRetriever._average_unit_rate(segments)
-        uncovered_hours = _hours_between(
-            day_start, day_end
-        ) - CostForecastRetriever._published_hours(segments)
-        return (uncovered_hours / 24) * daily_kwh * average_rate
-
-    @staticmethod
-    def _midday_standing_charge(
-        segments: list[tuple[datetime, datetime, Rate]], day_start: datetime
-    ) -> Decimal:
-        # Standing charge is a flat per-day fee, not prorated (see
-        # _remaining_billing_window) -- so on the rare day a tariff renewal
-        # changes it mid-day, the segment covering local midday supplies the
-        # day's single charge, matching the pre-existing midday-lookup
-        # convention this replaced, rather than max() across every rate
-        # touching the day (which would pick whichever happens to be larger,
-        # an arbitrary and unreviewed choice for a money calculation). No
-        # fallback needed on the lookup below: the caller has verified that
-        # a segment covers local midday (the standing-charge-only path
-        # checks midday coverage alone; days needing a variable cost check
-        # full-day coverage, which implies it). Segments never overlap, so
-        # exactly one of them contains midday.
-        midday = day_start + timedelta(hours=12)
-        _, _, standing_rate = next(
-            segment for segment in segments if segment[0] <= midday < segment[1]
-        )
-        return standing_rate.standing_charge
-
-    @staticmethod
-    def _segments_variable_cost(
-        segments: list[tuple[datetime, datetime, Rate]], daily_kwh: Decimal | None
-    ) -> Decimal:
-        if daily_kwh is None:
-            return Decimal(0)
-        variable_cost = Decimal(0)
-        for segment_start, segment_end, rate in segments:
-            segment_hours = _hours_between(segment_start, segment_end)
-            variable_cost += (segment_hours / 24) * daily_kwh * rate.unit_rate
-        return variable_cost
 
     def _remaining_billing_window(
         self,
@@ -630,7 +528,7 @@ class CostForecastRetriever:
         period_end_boundary = local_day.start_of_local_day(
             billing_period.end + timedelta(days=1)
         )
-        remaining_hours = _hours_between(as_of, period_end_boundary)
+        remaining_hours = hours_between(as_of, period_end_boundary)
         if remaining_hours <= 0:
             return None
         return remaining_days, remaining_hours
@@ -802,13 +700,13 @@ class CostForecastRetriever:
 
     @staticmethod
     def _hours_in_day(day: date) -> Decimal:
-        return _hours_between(
+        return hours_between(
             local_day.start_of_local_day(day),
             local_day.start_of_local_day(day + timedelta(days=1)),
         )
 
     def _hours_remaining_in_day(self, as_of: datetime, day: date) -> Decimal:
-        # Uses the same _hours_between helper as _remaining_billing_window,
+        # Uses the same hours_between helper as _remaining_billing_window,
         # scoped to just this one day -- as_of's own local day gets the
         # fractional remainder from as_of to local midnight; every later day
         # gets a full 24 hours. max() guards against as_of landing after
@@ -816,7 +714,7 @@ class CostForecastRetriever:
         # method's only caller, but keeps the arithmetic honest either way).
         day_start = local_day.start_of_local_day(day)
         day_end = local_day.start_of_local_day(day + timedelta(days=1))
-        return _hours_between(max(as_of, day_start), day_end)
+        return hours_between(max(as_of, day_start), day_end)
 
     def _model_expected_gas(self) -> dict[date, Decimal]:
         # The forecast rows are tied to the model that produced them, and the
