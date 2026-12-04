@@ -2,6 +2,7 @@
 notice when none is left (spec: feature-outage-alert, ADR-0046)."""
 
 import logging
+import re
 from datetime import datetime
 
 from common.ntfy import (
@@ -14,11 +15,15 @@ from common.ntfy import (
 from common.tick import OverdueJob
 
 MAX_ERROR_LENGTH = 200
+# Octopus request URLs carry meter identifiers; the topic is readable by anyone
+# holding its GUID, so URLs never leave job_run.
+_URL = re.compile(r"https?://\S+")
 
 
 def _line(job: OverdueJob) -> str:
     if job.status == "failing" and job.error:
-        return f"{job.name}: failing ({job.error[:MAX_ERROR_LENGTH]})"
+        error = _URL.sub("<url>", job.error)[:MAX_ERROR_LENGTH]
+        return f"{job.name}: failing ({error})"
     return f"{job.name}: {job.status}"
 
 

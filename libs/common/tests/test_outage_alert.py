@@ -540,3 +540,29 @@ def test_a_failure_with_no_message_is_listed_as_failing_without_empty_brackets(
 
     # Then the push lists it as failing, with no empty brackets
     assert _bodies() == ["pricing_refresh: failing"]
+
+
+@responses.activate
+def test_a_url_in_the_error_is_redacted_so_meter_identifiers_stay_off_the_topic(
+    mariadb_client: MariaDBClientBase,
+) -> None:
+    # Given a job failing with an HTTP error that names the request URL
+    responses.add(responses.POST, TOPIC_URL, status=200)
+    _seed_run(mariadb_client, "consumption_refresh", "success", _utc(2026, 12, 7, 9, 5))
+    error = (
+        "404 Client Error: Not Found for url: https://api.octopus.energy/v1/"
+        "electricity-meter-points/1200000000000/meters/00A0000000/consumption/"
+    )
+    steps = [Step("consumption_refresh", hourly(), _failing(error))]
+    clock = _Clock()
+    tick = _watched_tick(mariadb_client, steps, clock)
+
+    # When it is Overdue at the 12:05 Tick
+    _tick_every_ten_minutes(
+        tick, clock, _utc(2026, 12, 7, 10, 5), _utc(2026, 12, 7, 12, 5)
+    )
+
+    # Then the push keeps the cause but not the URL
+    assert _bodies() == [
+        "consumption_refresh: failing (404 Client Error: Not Found for url: <url>)"
+    ]

@@ -10,7 +10,7 @@ REMIND_EVERY = timedelta(hours=3)
 
 
 class NtfyClient:
-    """Posts a plain-text message to an ntfy.sh topic URL (see ADR-0031).
+    """Posts a plain-text message to an ntfy.sh topic URL (see ADR-0031 and ADR-0046).
     ntfy.sh's public-topic API needs no auth/JSON: a plain-text body POSTed to
     the topic URL, with Title/Priority/Tags/Click sent as headers (which must
     stay latin-1 safe, so ASCII only)."""
@@ -74,9 +74,8 @@ class NtfySettings(BaseModel):
 
 
 def is_quiet(quiet_hours: QuietHours | None, now: datetime) -> bool:
-    """Whether `now` falls in the quiet window (local time). Watchdogs send
-    nothing then and keep their state, so what is due goes out on the first
-    check after it ends."""
+    """Whether `now` falls in the quiet window (local time). Callers send
+    nothing then and hold what is due until the first check after it ends."""
     if quiet_hours is None:
         return False
     local = now.astimezone(get_local_timezone()).time()

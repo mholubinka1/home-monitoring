@@ -259,7 +259,7 @@ presence period has been Presence Unknown for 30 minutes (Pi-hole can't be read)
 polls have shown the heating product offline (`heating_status.online` false) or in mode
 OFF for 30 minutes, when `comfort_schedule.control` is `on` (the Comfort Schedule can't
 take effect then); it repeats every 3 hours, and one "reachable again" notice follows when
-a poll is reachable. Every lost or unreachable alert repeats every 3 hours while it lasts. The Hive
+a poll is reachable. The Hive
 job checks the newest `heating_status` row every minute, so it works across restarts. It does not fire if the hive-app container itself is
 down.
 
