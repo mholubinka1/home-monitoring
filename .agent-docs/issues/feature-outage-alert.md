@@ -59,13 +59,13 @@ The changes:
 
 ### Acceptance criteria
 
-- [ ] Given an hourly job failing at every Tick since its 10:00 Due Time, when the Tick runs at 11:55, then no push; when it runs at 12:05, then one "octopus-app: jobs overdue" push.
-- [ ] Given a failing job and a job skipped because it needs it, both Overdue, when the open push is sent, then it lists the first as `failing (error)` and the second as `skipped`, with each error cut to 200 characters.
-- [ ] Given the Worker hung since 09:05 (no job_run rows), when the Tick runs at 11:05, then the push lists the hourly jobs as `not run`.
-- [ ] Given an open outage that began at 10:00, when every Overdue job has succeeded by the 13:15 Tick, then one recovered notice says 3 hours 15 minutes.
-- [ ] Given an `on_tick` hook that raises, when the Tick runs, then the due jobs still run and the error is logged.
-- [ ] Given octopus-app config without `ntfy:`, when it starts, then a warning is logged and the Tick runs with no alert.
-- [ ] Given an hourly job on a clock-change day, when its Due Time is the repeated autumn hour or the hour after the spring gap, then Overdue is measured from that Due Time in UTC.
+- [x] Given an hourly job failing at every Tick since its 10:00 Due Time, when the Tick runs at 11:55, then no push; when it runs at 12:05, then one "octopus-app: jobs overdue" push.
+- [x] Given a failing job and a job skipped because it needs it, both Overdue, when the open push is sent, then it lists the first as `failing (error)` and the second as `skipped`, with each error cut to 200 characters.
+- [x] Given the Worker hung since 09:05 (no job_run rows), when the Tick runs at 11:05, then the push lists the hourly jobs as `not run`.
+- [x] Given an open outage that began at 10:00, when every Overdue job has succeeded by the 13:15 Tick, then one recovered notice says 3 hours 15 minutes.
+- [x] Given an `on_tick` hook that raises, when the Tick runs, then the due jobs still run and the error is logged.
+- [x] Given octopus-app config without `ntfy:`, when it starts, then a warning is logged and the Tick runs with no alert.
+- [x] Given an hourly job on a clock-change day, when its Due Time is the repeated autumn hour or the hour after the spring gap, then Overdue is measured from that Due Time in UTC.
 
 ---
 

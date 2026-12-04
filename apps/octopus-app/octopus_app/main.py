@@ -4,11 +4,14 @@ import logging.config
 import sys
 import threading
 import time
+from collections.abc import Callable
 from datetime import datetime as dt
 from datetime import timedelta
 from logging import Logger, getLogger
 
 from common import local_day
+from common.ntfy import NtfyClient, NtfySettings
+from common.outage_alert import OutageAlert
 from common.tick import (
     NOTHING_TO_DO,
     Step,
@@ -121,6 +124,22 @@ def build_steps(  # pylint: disable=too-many-arguments,too-many-locals
     ]
 
 
+def build_tick(
+    steps: list[Step],
+    mariadb: MariaDBClient,
+    clock: Callable[[], dt],
+    ntfy: NtfySettings | None,
+) -> Tick:
+    """The Tick, with the Outage Alert as its on_tick hook when ntfy is set."""
+    if ntfy is None:
+        logger.warning(
+            "ntfy is not configured; octopus-app will not send an Outage Alert."
+        )
+        return Tick(steps, mariadb, clock=clock, logger=logger)
+    alert = OutageAlert("octopus-app", NtfyClient(ntfy.topic_url), ntfy.quiet_hours)
+    return Tick(steps, mariadb, clock=clock, logger=logger, on_tick=alert.check)
+
+
 def startup(
     consumption: ConsumptionRetriever,
     refresh_config: RefreshSettings,
@@ -219,8 +238,8 @@ def main() -> None:
         heating=HeatingModelJob(client.mariadb),
         pruner=DataPruner(client.mariadb, refresh_config.retention),
     )
-    tick = Tick(
-        steps, client.mariadb, clock=lambda: dt.now(datetime.UTC), logger=logger
+    tick = build_tick(
+        steps, client.mariadb, lambda: dt.now(datetime.UTC), settings.ntfy
     )
     run_startup_steps(tick, steps, ConsumptionSummaryBackfill(client), client.mariadb)
     tick.run_forever(time.sleep)
