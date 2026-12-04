@@ -677,11 +677,11 @@ def test_a_recovered_notice_that_fails_is_sent_at_the_next_tick(
     assert "3 hours 15 minutes" in _bodies()[2]
 
 
-def _fails_from(
-    clock: _Clock, first_failure: datetime, error: str
+def _fails_between(
+    clock: _Clock, first_failure: datetime, first_success: datetime, error: str
 ) -> Callable[[], None]:
     def run() -> None:
-        if clock.now >= first_failure:
+        if first_failure <= clock.now < first_success:
             raise RuntimeError(error)
 
     return run
@@ -706,7 +706,9 @@ def test_a_held_recovered_notice_goes_out_before_a_new_outage_opened_overnight(
         Step(
             "consumption_refresh",
             hourly(),
-            _fails_from(clock, _utc(2026, 12, 8, 3, 0), "down"),
+            _fails_between(
+                clock, _utc(2026, 12, 8, 3, 0), _utc(2026, 12, 8, 8, 5), "down"
+            ),
         ),
     ]
     tick = _watched_tick(mariadb_client, steps, clock, NIGHT)
@@ -723,6 +725,12 @@ def test_a_held_recovered_notice_goes_out_before_a_new_outage_opened_overnight(
         "octopus-app: jobs overdue",
     ]
     assert _bodies()[2] == "consumption_refresh: failing (down)"
+
+    # And when consumption succeeds at 08:05, the 08:15 recovered notice measures
+    # the second outage from its 03:00 Due Time
+    _tick_at(tick, clock, _utc(2026, 12, 8, 8, 15))
+    assert _titles()[3] == "octopus-app: jobs recovered"
+    assert "5 hours 15 minutes" in _bodies()[3]
 
 
 @responses.activate
@@ -773,3 +781,42 @@ def test_a_multi_line_error_stays_on_its_job_line(
 
     # Then its error is on one line, so the list keeps one job per line
     assert _bodies() == ["pricing_refresh: failing (boom [SQL: SELECT 1])"]
+
+
+@responses.activate
+def test_a_new_outage_that_heals_while_a_recovered_notice_is_held_sends_nothing(
+    mariadb_client: MariaDBClientBase,
+) -> None:
+    # Given pricing pushed at 21:05 that recovers at 02:05 (held by quiet hours),
+    # and consumption failing only from its 03:00 to its 06:00 Due Time
+    responses.add(responses.POST, TOPIC_URL, status=200)
+    _seed_run(mariadb_client, "pricing_refresh", "success", _utc(2026, 12, 7, 18, 5))
+    _seed_run(
+        mariadb_client, "consumption_refresh", "success", _utc(2026, 12, 7, 18, 5)
+    )
+    clock = _Clock()
+    steps = [
+        Step(
+            "pricing_refresh", hourly(), _fails_until(clock, _utc(2026, 12, 8, 1, 55))
+        ),
+        Step(
+            "consumption_refresh",
+            hourly(),
+            _fails_between(
+                clock, _utc(2026, 12, 8, 3, 0), _utc(2026, 12, 8, 6, 5), "down"
+            ),
+        ),
+    ]
+    tick = _watched_tick(mariadb_client, steps, clock, NIGHT)
+
+    # When the Tick runs every ten minutes from 19:05 to 08:15
+    _tick_every_ten_minutes(
+        tick, clock, _utc(2026, 12, 7, 19, 5), _utc(2026, 12, 8, 8, 15)
+    )
+
+    # Then only the first outage is reported, with its own length
+    assert _titles() == [
+        "octopus-app: jobs overdue",
+        "octopus-app: jobs recovered",
+    ]
+    assert "7 hours 5 minutes" in _bodies()[1]

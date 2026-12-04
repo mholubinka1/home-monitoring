@@ -55,10 +55,11 @@ class HeatingWatchdog:
         reminder = self._alerted_spell is not None
         if self._last_notified is not None and now - self._last_notified < REMIND_EVERY:
             return
+        # A spell longer than SPELL_WINDOW reads back with a sliding start, so a
+        # reminder counts from the start recorded when it was first alerted.
+        began = self._alerted_spell or started_at
         try:
-            self._notifier.notify_heating_unreachable(
-                now - started_at, reason, reminder
-            )
+            self._notifier.notify_heating_unreachable(now - began, reason, reminder)
         except Exception:
             logger.exception(
                 "Failed to send heating-unreachable alert; will retry on the next check."

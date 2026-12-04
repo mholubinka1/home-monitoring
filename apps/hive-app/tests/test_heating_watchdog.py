@@ -135,8 +135,10 @@ def test_a_spell_longer_than_the_window_is_reminded_not_alerted_as_new(
     )
     watchdog.check(later)
 
-    # Then the second push is a reminder of the same spell, not a new alert
+    # Then the second push is a reminder of the same spell, not a new alert,
+    # and it counts the spell's real age, not the 7 days of polls read
     assert notifier.reminders == [False, True]
+    assert notifier.sent[1][1] == timedelta(days=8, minutes=31)
 
 
 def test_one_reachable_notice_follows_an_alert_when_hive_is_back(

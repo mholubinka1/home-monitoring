@@ -56,7 +56,7 @@ Every alert in both apps now repeats every 3 hours: Hive Data Lost, Presence Sig
     - **No outage open, Overdue Jobs present:** the outage opens, and `began` is the earliest of their Due Times. The open push is sent at once, or at the first check after quiet hours if it is still open by then.
     - **Outage open and pushed:** a reminder is sent when at least `REMIND_EVERY` (3 h) has passed since the last push, at least one Overdue Job has `remind` set, and it is not quiet. It lists the jobs Overdue at that moment.
     - **Outage open, nothing Overdue:** the outage ends at this check's `now`. If the open push was sent, a recovered notice with the length `ended - began` goes out now, or at the first check after quiet hours. If the open push was never sent (opened and healed inside quiet hours), nothing is sent.
-    - **A new outage while a recovered notice is still held:** the held notice goes out first, so the new outage is reported as new.
+    - **A new outage while a recovered notice is still held:** the new outage is tracked from its own Due Time at once, but nothing about it is sent until the held notice has gone out, so it is reported as new and its length is true.
     - **A failed POST:** it is logged, the state is not advanced, and the next check retries it.
   - Push wording:
     - Titles: `<app>: jobs overdue`, `<app>: jobs still overdue`, `<app>: jobs recovered`.

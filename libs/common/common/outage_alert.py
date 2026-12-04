@@ -3,7 +3,7 @@ notice when none is left (spec: feature-outage-alert, ADR-0046)."""
 
 import logging
 import re
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from common.ntfy import (
     REMIND_EVERY,
@@ -34,8 +34,10 @@ class OutageAlert:
 
     State: `_began` is the earliest Due Time missed (the outage is open while it
     is set); `_last_push` is when the open push or last reminder went out (None
-    means the outage was never announced); `_ended` is set while a recovered
-    notice is held back by quiet hours or a failed push.
+    means the outage was never announced); `_held` is the length of an ended
+    outage whose recovered notice is held back by quiet hours or a failed push.
+    A held notice is kept apart from the open outage, so a new outage is
+    tracked from its own Due Time while the notice waits.
     """
 
     def __init__(
@@ -49,7 +51,7 @@ class OutageAlert:
         self._quiet_hours = quiet_hours
         self._began: datetime | None = None
         self._last_push: datetime | None = None
-        self._ended: datetime | None = None
+        self._held: timedelta | None = None
         self._logger = logging.getLogger(__name__)
 
     def check(self, now: datetime, overdue: list[OverdueJob]) -> None:
@@ -60,14 +62,14 @@ class OutageAlert:
         non-quiet check.
         """
         quiet = is_quiet(self._quiet_hours, now)
-        # A held recovered notice goes out before any new outage is handled.
-        if self._ended is not None and not self._send_recovered(quiet):
-            return
+        self._send_recovered(quiet)
         if overdue:
             self._began = self._began or min(job.due_time for job in overdue)
-            self._send_open_or_reminder(now, overdue, quiet)
+            # A held recovered notice goes out before anything about a new one.
+            if self._held is None:
+                self._send_open_or_reminder(now, overdue, quiet)
         elif self._began is not None:
-            self._end(now, quiet)
+            self._end(now, self._began, quiet)
 
     def _send_open_or_reminder(
         self, now: datetime, overdue: list[OverdueJob], quiet: bool
@@ -93,30 +95,26 @@ class OutageAlert:
         if self._post(body, headers):
             self._last_push = now
 
-    def _end(self, now: datetime, quiet: bool) -> None:
+    def _end(self, now: datetime, began: datetime, quiet: bool) -> None:
         if self._last_push is None:  # never announced, so nothing to announce
             self._began = None
             return
-        self._ended = now
+        self._held = now - began
+        self._began = self._last_push = None
         self._send_recovered(quiet)
 
-    def _send_recovered(self, quiet: bool) -> bool:
-        """Send the recovered notice unless quiet; True once it is sent."""
-        if quiet or self._began is None or self._ended is None:
-            return False
-        body = (
-            "Every job is on time again after "
-            f"{describe_duration(self._ended - self._began)}."
-        )
+    def _send_recovered(self, quiet: bool) -> None:
+        """Send the held recovered notice, if any, unless quiet."""
+        if quiet or self._held is None:
+            return
+        body = f"Every job is on time again after {describe_duration(self._held)}."
         headers = {
             "Title": f"{self._app_name}: jobs recovered",
             "Priority": "default",
             "Tags": "white_check_mark",
         }
-        if not self._post(body, headers):
-            return False
-        self._began = self._last_push = self._ended = None
-        return True
+        if self._post(body, headers):
+            self._held = None
 
     def _post(self, body: str, headers: dict[str, str]) -> bool:
         try:
