@@ -59,7 +59,7 @@ Every alert in both apps now repeats every 3 hours: Hive Data Lost, Presence Sig
     - **A new outage while a recovered notice is still held:** the held notice goes out first, so the new outage is reported as new.
     - **A failed POST:** it is logged, the state is not advanced, and the next check retries it.
   - Push wording:
-    - Titles: "<app>: jobs overdue", "<app>: jobs still overdue", "<app>: jobs recovered".
+    - Titles: `<app>: jobs overdue`, `<app>: jobs still overdue`, `<app>: jobs recovered`.
     - The body lists each job as `name: failing (error)`, `name: skipped` or `name: not run`, with each error cut to 200 characters.
     - The recovered body uses `describe_duration`.
     - Open and reminder pushes are high priority with the `warning` tag. The recovered notice has default priority and the `white_check_mark` tag.

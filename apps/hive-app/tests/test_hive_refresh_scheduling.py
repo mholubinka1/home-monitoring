@@ -7,12 +7,8 @@ import responses
 from schedule import Scheduler
 
 from common.local_day import set_local_timezone
-from hive_app.common.config import (
-    NtfySettings,
-    PiholeSettings,
-    PresenceSettings,
-    QuietHours,
-)
+from common.ntfy import NtfySettings, QuietHours
+from hive_app.common.config import PiholeSettings, PresenceSettings
 from hive_app.data.heating import HeatingRetriever
 from hive_app.data.model import HeatingStatus
 from hive_app.data.mysql import model

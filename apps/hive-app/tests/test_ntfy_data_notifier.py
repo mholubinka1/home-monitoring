@@ -4,7 +4,7 @@ import pytest
 import requests
 import responses
 
-from hive_app.data.notify import RUNBOOK_URL, NtfyDataNotifier, describe_duration
+from hive_app.data.notify import RUNBOOK_URL, NtfyDataNotifier
 
 TOPIC_URL = "https://ntfy.sh/home-monitoring-hive-data-ntfy-test"
 
@@ -61,20 +61,3 @@ def test_a_delivery_error_from_ntfy_is_raised() -> None:
 
     with pytest.raises(requests.HTTPError):
         NtfyDataNotifier(TOPIC_URL).notify_data_restored(timedelta(minutes=45))
-
-
-@pytest.mark.parametrize(
-    ("duration", "text"),
-    [
-        (timedelta(minutes=1), "1 minute"),
-        (timedelta(minutes=119), "119 minutes"),
-        (timedelta(hours=2), "2 hours 0 minutes"),
-        (timedelta(hours=3, minutes=1), "3 hours 1 minute"),
-        (timedelta(hours=48), "2 days 0 hours"),
-        (timedelta(days=3, hours=1), "3 days 1 hour"),
-    ],
-)
-def test_describe_duration_reads_naturally_at_each_scale(
-    duration: timedelta, text: str
-) -> None:
-    assert describe_duration(duration) == text

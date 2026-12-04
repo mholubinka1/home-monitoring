@@ -4,7 +4,7 @@ from datetime import UTC, datetime, time, timedelta
 import pytest
 import responses
 
-from hive_app.common.config import QuietHours
+from common.ntfy import QuietHours
 from hive_app.data.mysql.client import MariaDBClient
 from hive_app.data.notify import NtfyDataNotifier
 from hive_app.data.presence_watchdog import PresenceWatchdog, warn_if_house_empty

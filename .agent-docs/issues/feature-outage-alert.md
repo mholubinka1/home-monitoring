@@ -14,9 +14,9 @@ A prefactor with no change in behaviour. The ntfy POST client, `describe_duratio
 
 ### Acceptance criteria
 
-- [ ] Given hive-app's existing ntfy YAML (topic_url, quoted quiet hours), when settings load, then they parse as before, and an unquoted time is still rejected.
-- [ ] Given the Hive data watchdog with data 31 minutes old, when it checks, then the same "Hive data lost" push is sent through the shared ntfy client.
-- [ ] Given quiet hours 22:00–08:00, when a check runs at 23:00 local, then nothing is sent, as before.
+- [x] Given hive-app's existing ntfy YAML (topic_url, quoted quiet hours), when settings load, then they parse as before, and an unquoted time is still rejected.
+- [x] Given the Hive data watchdog with data 31 minutes old, when it checks, then the same "Hive data lost" push is sent through the shared ntfy client.
+- [x] Given quiet hours 22:00–08:00, when a check runs at 23:00 local, then nothing is sent, as before.
 
 ---
 

@@ -10,7 +10,7 @@ from datetime import UTC, datetime, time, timedelta
 import pytest
 import responses
 
-from hive_app.common.config import QuietHours
+from common.ntfy import QuietHours
 from hive_app.data.heating_watchdog import HeatingWatchdog
 from hive_app.data.model import HeatingStatus
 from hive_app.data.mysql.client import MariaDBClient

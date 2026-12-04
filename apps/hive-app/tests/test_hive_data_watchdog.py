@@ -5,7 +5,7 @@ import responses
 
 from common.local_day import set_local_timezone
 from common.mariadb.model import job_run
-from hive_app.common.config import QuietHours
+from common.ntfy import QuietHours
 from hive_app.data.model import HeatingStatus
 from hive_app.data.mysql.client import MariaDBClient
 from hive_app.data.notify import NtfyDataNotifier

@@ -3,13 +3,11 @@ from datetime import datetime, timedelta
 from logging import Logger, getLogger
 from typing import Protocol
 
-from hive_app.common.config import QuietHours
+from common.ntfy import REMIND_EVERY, QuietHours, describe_duration, is_quiet
 from hive_app.common.logging import APP_LOGGER_NAME, config
 from hive_app.data.mysql.client import MariaDBClient
-from hive_app.data.notify import describe_duration
 from hive_app.data.presence import NO_ONE_HOME, UNKNOWN
-from hive_app.data.quiet_hours import is_quiet
-from hive_app.data.watchdog import LOST_AFTER, REMIND_EVERY
+from hive_app.data.watchdog import LOST_AFTER
 
 logging.config.dictConfig(config)
 logger: Logger = getLogger(APP_LOGGER_NAME)

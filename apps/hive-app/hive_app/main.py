@@ -13,10 +13,10 @@ from types import FrameType
 from schedule import Job, Scheduler, default_scheduler
 
 from common.local_day import get_local_timezone, set_local_timezone
+from common.ntfy import NtfySettings
 from hive_app.common.config import (
     HiveApplicationSettings,
     LocationSettings,
-    NtfySettings,
     PresenceSettings,
     get_settings,
 )
