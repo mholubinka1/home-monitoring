@@ -87,4 +87,5 @@ def test_on_a_spring_forward_day_the_standing_charge_is_read_at_13_00_local() ->
 
     assert local_midday(spring_day) == datetime(2026, 3, 29, 12, 0, tzinfo=UTC)
     assert rates.fully_covered()
+    assert rates.covers_midday()
     assert rates.standing_charge() == Decimal(50)

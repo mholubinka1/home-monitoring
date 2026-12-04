@@ -224,9 +224,9 @@ class WeeklySchedule:
         midnight the target in force, then each entry whose target differs from
         the last change; each runs to the next change, the last to the next
         midnight. A slot with no length (inside a clock change's skipped hour)
-        is dropped, both before and after each end is clamped to the next kept
-        start, so no zero-length slot is returned. Equal neighbours are not
-        merged."""
+        is never returned: it is dropped before the ends are clamped to the
+        next kept start, and again after, since clamping can create one. Equal
+        neighbours are not merged."""
         midnight = datetime(day.year, day.month, day.day)
         changes = [(0, self.target_at(midnight))]
         for start, target in self._entries[WEEKDAYS[day.weekday()]]:

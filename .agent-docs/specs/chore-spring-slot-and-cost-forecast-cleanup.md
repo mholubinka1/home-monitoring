@@ -47,7 +47,7 @@ The cost forecast is restructured with no change in behaviour. One object prices
 ## Testing Decisions
 
 - A good test drives behaviour through a public seam and states the expected result in domain values (dates, targets, pence), never by reaching into private methods.
-- **Weekly Schedule:** `test_on_the_spring_change_a_slot_inside_the_skipped_hour_is_dropped` in the Weekly Schedule tests is updated to expect two slots, 7 C from 00:00 to 01:00 UTC and 16 C from 01:00 to 23:00 UTC. The other spring and autumn tests stay as they are.
+- **Weekly Schedule:** the pinned spring-change test in the Weekly Schedule tests is renamed `test_on_the_spring_change_no_slot_inside_the_skipped_hour_is_kept` and updated to expect two slots, 7 C from 00:00 to 01:00 UTC and 16 C from 01:00 to 23:00 UTC. The other spring and autumn tests stay as they are.
 - **Cost forecast:** the 85 tests across the `test_cost_forecast_*` files are frozen; they drive `CostForecastRetriever.refresh()` with a fake client and pin every number and error text. They must pass unchanged.
 - **DayRates:** new unit tests in a rate segments test file, using made-up rates: midday cover on a normal and a spring-forward day, full cover, a published-hours average, the standing charge at midday, a fully covered day's variable cost, and a half-published day whose uncovered hours are priced at that half's average.
 - **MeterAgreements:** new unit tests on made-up agreements: covering with a bounded and an unbounded agreement, `for_slot` in a gap, after the last and before the first, and `usage_since` across a same-product renewal and a product change.

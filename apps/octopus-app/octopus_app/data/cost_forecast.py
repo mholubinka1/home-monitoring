@@ -155,7 +155,7 @@ class CostForecastRetriever:
         self._client.refresh_meters()
         billing_period = self._client.get_current_billing_period()
 
-        # Electricity is required (a missing meter raises in _current_agreement);
+        # Electricity is required (a missing meter raises in _agreements);
         # gas is optional, since an electricity-only account has no gas meter.
         self._refresh_for_energy(Energy.electricity, billing_period, as_of)
 
@@ -481,13 +481,14 @@ class CostForecastRetriever:
                 billing_period.end, as_of, future_daily_kwh, current_rate
             )
         elif agreement.tariff_type == TariffType.go:
+            agreements = self._agreements(energy)
             variable_cost = TimeOfUseProjection(
                 self._client,
                 energy,
-                self._agreements(energy).for_slot,
+                agreements.for_slot,
                 as_of,
             ).variable_cost(
-                self._agreements(energy).usage_since(agreement),
+                agreements.usage_since(agreement),
                 billing_period.end,
                 future_daily_kwh,
                 real_days,
