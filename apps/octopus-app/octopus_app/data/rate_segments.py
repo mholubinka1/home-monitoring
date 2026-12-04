@@ -62,9 +62,14 @@ def local_midday(day: date) -> datetime:
     return local_day.start_of_local_day(day) + timedelta(hours=12)
 
 
+def decimal_from_float(value: float) -> Decimal:
+    # str(), not Decimal(float): the float's binary noise would otherwise be
+    # captured verbatim in a money calculation.
+    return Decimal(str(value))
+
+
 def hours_between(start: datetime, end: datetime) -> Decimal:
-    # str(), not a bare Decimal(float), to avoid binary floating-point noise.
-    return Decimal(str((end - start).total_seconds())) / Decimal(3600)
+    return decimal_from_float((end - start).total_seconds()) / Decimal(3600)
 
 
 class DayRates:

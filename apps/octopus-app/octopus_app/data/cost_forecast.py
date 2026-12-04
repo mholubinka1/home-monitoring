@@ -24,7 +24,12 @@ from octopus_app.data.octopus.model import (
     Rate,
     TariffType,
 )
-from octopus_app.data.rate_segments import DayRates, hours_between, local_midday
+from octopus_app.data.rate_segments import (
+    DayRates,
+    decimal_from_float,
+    hours_between,
+    local_midday,
+)
 from octopus_app.data.time_of_use_cost import TimeOfUseProjection
 
 logging.config.dictConfig(config)
@@ -45,12 +50,6 @@ MAX_RATE_ESTIMATED_DAYS = 3
 # How far back to look for a fully published day to borrow rates from: long
 # enough to span an upstream outage, recent enough to stay representative.
 RATE_FALLBACK_LOOKBACK_DAYS = 7
-
-
-def _decimal_from_float(value: float) -> Decimal:
-    # str(), not Decimal(float): the float's binary noise would otherwise be
-    # captured verbatim in a money calculation.
-    return Decimal(str(value))
 
 
 def project_daily_average_consumption(daily_totals_kwh: list[Decimal]) -> Decimal:
@@ -566,7 +565,7 @@ class CostForecastRetriever:
             return {}
         stored_rows = self._client.read_heating_forecast_days()
         figures = {
-            record.date: _decimal_from_float(record.expected_gas)
+            record.date: decimal_from_float(record.expected_gas)
             for model_id, record in stored_rows
             if model_id == stored.id
         }
