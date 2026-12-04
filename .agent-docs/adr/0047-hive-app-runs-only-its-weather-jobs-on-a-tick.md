@@ -18,4 +18,5 @@ The backfill becomes an every-Tick Step with its own data gate. It does nothing 
 
 - The weather jobs run hourly at :05, the same minute as octopus-app's hourly chain, so octopus-app's room forecast may read the previous hour's weather forecast, as it already could.
 - A failing weather job retries every 10 minutes with no cap, replacing hive-app's 5 backoff attempts per run.
+- The backfill shares the one Worker and runs after the hourly refreshes. A long backfill (after a wiped table, or a slow archive) holds the Worker, so later Ticks are skipped with a warning and the next hourly refreshes wait for it to finish; they become Overdue only if it runs past 2 hours.
 - Moving the heating poll onto the Tick later would need its own decision: its 2-minute rhythm and the Hive data lost alert are why it stayed off.

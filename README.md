@@ -436,8 +436,8 @@ hive-app checks at every Tick (each :05, :15 and so on) whether the stored weath
 history for the current Weather Location reaches back to 2024-07-24, and runs this
 automatically when it doesn't (recorded in `job_run` as `weather_history_backfill`; a
 Tick with nothing to do writes no row). It starts on its own once a location is first
-cached, and a failed run is retried at the next Tick. The same hand-run command fills hourly weather from
-Open-Meteo's archive, from 2024-07-24 or a chosen `--start`, for the cached Weather
+cached, and a failed run is retried at the next Tick. The same hand-run command fills
+hourly weather from Open-Meteo's archive, from 2024-07-24 or a chosen `--start`, for the cached Weather
 Location. Rows are labelled `open-meteo-archive`, live rows are left untouched, and
 repeating a range is safe (rows are replaced, not duplicated).
 

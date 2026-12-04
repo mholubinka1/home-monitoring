@@ -35,8 +35,8 @@ class WeatherRetriever:
 
     def refresh(self) -> None:
         # No try/except: Open-Meteo is the only observation source, so any
-        # failure must propagate untouched to the generic job wrapper, which
-        # handles retry-with-backoff and job_run failure recording.
+        # failure must propagate untouched to the Tick, which records the
+        # job_run failure and retries at the next Tick (ADR-0047).
         observations = self._client.fetch_recent_observations()
         self._client.persist_observations(observations)
         if not observations:
@@ -50,7 +50,7 @@ class WeatherRetriever:
 
     def refresh_forecast(self) -> None:
         # No try/except, as in refresh(): any failure propagates untouched to
-        # the generic job wrapper.
+        # the Tick.
         forecast = self._client.fetch_forecast()
         self._client.persist_forecast(forecast)
         logger.info(f"Weather forecast refresh: persisted {len(forecast)} day(s).")
