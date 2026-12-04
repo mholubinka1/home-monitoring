@@ -6,7 +6,7 @@ from pydantic import BaseModel, field_validator
 from common.local_day import get_local_timezone
 
 REQUEST_TIMEOUT_SECONDS = 10
-REMIND_EVERY = timedelta(minutes=60)
+REMIND_EVERY = timedelta(hours=3)
 
 
 class NtfyClient:

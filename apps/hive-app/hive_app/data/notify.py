@@ -82,12 +82,18 @@ class NtfyDataNotifier:
         )
         logger.info("Sent presence-restored notice to the configured ntfy.sh topic.")
 
-    def notify_heating_unreachable(self, age: timedelta, reason: str) -> None:
+    def notify_heating_unreachable(
+        self, age: timedelta, reason: str, reminder: bool = False
+    ) -> None:
         self._client.post(
             f"Hive has reported the heating {reason} for {describe_duration(age)}; "
             "the Comfort Schedule can't take effect.",
             {
-                "Title": "hive-app: Hive heating unreachable",
+                "Title": (
+                    "hive-app: Hive heating still unreachable"
+                    if reminder
+                    else "hive-app: Hive heating unreachable"
+                ),
                 "Priority": "high",
                 "Tags": "warning",
             },

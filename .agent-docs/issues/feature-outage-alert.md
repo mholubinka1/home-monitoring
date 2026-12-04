@@ -34,9 +34,9 @@ The shared `REMIND_EVERY` becomes 3 hours, so Hive Data Lost and Presence Signal
 
 ### Acceptance criteria
 
-- [ ] Given a Hive data-lost alert sent at 10:00 with data still missing, when checks run at 12:59 and 13:00, then no reminder at 12:59 and a "still lost" reminder at 13:00.
-- [ ] Given a presence-lost alert sent at 10:00 and still unknown, when checks run at 12:59 and 13:00, then the reminder comes only at 13:00.
-- [ ] Given a Heating Unreachable alert sent at 10:00 and the spell still running, when a check runs at 13:00, then a "still unreachable" reminder is sent, and when a reachable poll follows, then one reachable notice is sent.
+- [x] Given a Hive data-lost alert sent at 10:00 with data still missing, when checks run at 12:59 and 13:00, then no reminder at 12:59 and a "still lost" reminder at 13:00.
+- [x] Given a presence-lost alert sent at 10:00 and still unknown, when checks run at 12:59 and 13:00, then the reminder comes only at 13:00.
+- [x] Given a Heating Unreachable alert sent at 10:00 and the spell still running, when a check runs at 13:00, then a "still unreachable" reminder is sent, and when a reachable poll follows, then one reachable notice is sent.
 
 ---
 

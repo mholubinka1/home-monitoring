@@ -168,7 +168,7 @@ def test_no_restored_notice_when_no_lost_alert_was_delivered(
 
 
 @responses.activate
-def test_a_reminder_with_the_current_data_age_follows_an_hour_after_the_lost_alert(
+def test_a_reminder_with_the_current_data_age_follows_three_hours_after_the_lost_alert(
     mariadb_client: MariaDBClient,
 ) -> None:
     responses.add(responses.POST, TOPIC_URL, status=200)
@@ -176,16 +176,16 @@ def test_a_reminder_with_the_current_data_age_follows_an_hour_after_the_lost_ale
     watchdog = _watchdog(mariadb_client)
     watchdog.check(NOW)
 
-    watchdog.check(NOW + timedelta(minutes=59))
+    watchdog.check(NOW + timedelta(minutes=179))
     assert len(responses.calls) == 1
 
-    watchdog.check(NOW + timedelta(minutes=60))
+    watchdog.check(NOW + timedelta(minutes=180))
     assert len(responses.calls) == 2
     request = responses.calls[1].request
     assert request.headers["Title"] == "hive-app: Hive data still lost"
     assert request.headers["Priority"] == "high"
     assert request.body is not None
-    assert "91 minutes" in request.body.decode("utf-8")
+    assert "3 hours 31 minutes" in request.body.decode("utf-8")
 
 
 @responses.activate
