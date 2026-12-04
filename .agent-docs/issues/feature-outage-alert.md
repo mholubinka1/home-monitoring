@@ -1,3 +1,5 @@
+> Work complete — PR ready to merge.
+
 # Issues: feature-outage-alert
 
 ## Move the shared ntfy code into common.ntfy
