@@ -120,13 +120,12 @@ class DayRates:
 
     def variable_cost(self, kwh: Decimal) -> Decimal:
         cost = Decimal(0)
+        day_hours = hours_between(self._start, self._end)
         for start, end, rate in self._segments:
-            cost += (hours_between(start, end) / 24) * kwh * rate.unit_rate
+            cost += (hours_between(start, end) / day_hours) * kwh * rate.unit_rate
         if self._segments and not self.fully_covered():
             # Uncovered hours are priced at the published segments' average,
             # so a hole neither inflates nor deflates the day's cost.
-            uncovered_hours = hours_between(self._start, self._end) - (
-                self._published_hours()
-            )
-            cost += (uncovered_hours / 24) * kwh * self.average_unit_rate()
+            uncovered_hours = day_hours - self._published_hours()
+            cost += (uncovered_hours / day_hours) * kwh * self.average_unit_rate()
         return cost
