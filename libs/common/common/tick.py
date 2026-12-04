@@ -206,6 +206,8 @@ class Tick:
                 continue
             row = self._store.latest_job_run(step.name, due_time)
             status, error = row if row is not None else ("not run", None)
+            if status == "success":  # landed after the snapshot above was read
+                continue
             status = {"failure": "failing"}.get(status, status)
             jobs.append(OverdueJob(step.name, due_time, status, error, step.remind))
         return jobs

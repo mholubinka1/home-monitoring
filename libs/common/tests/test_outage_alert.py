@@ -566,3 +566,190 @@ def test_a_url_in_the_error_is_redacted_so_meter_identifiers_stay_off_the_topic(
     assert _bodies() == [
         "consumption_refresh: failing (404 Client Error: Not Found for url: <url>)"
     ]
+
+
+@responses.activate
+def test_a_connection_failure_path_is_redacted_too(
+    mariadb_client: MariaDBClientBase,
+) -> None:
+    # Given a job failing with a connection error that names only the URL path
+    responses.add(responses.POST, TOPIC_URL, status=200)
+    _seed_run(mariadb_client, "consumption_refresh", "success", _utc(2026, 12, 7, 9, 5))
+    error = (
+        "Failed to retrieve consumption: HTTPSConnectionPool(host='api.example', "
+        "port=443): Max retries exceeded with url: /v1/electricity-meter-points/"
+        "1200000000000/meters/00A0000000/consumption/ (Caused by NameResolutionError)."
+    )
+    steps = [Step("consumption_refresh", hourly(), _failing(error))]
+    clock = _Clock()
+    tick = _watched_tick(mariadb_client, steps, clock)
+
+    # When it is Overdue at the 12:05 Tick
+    _tick_every_ten_minutes(
+        tick, clock, _utc(2026, 12, 7, 10, 5), _utc(2026, 12, 7, 12, 5)
+    )
+
+    # Then the meter identifiers are not in the push
+    assert "1200000000000" not in _bodies()[0]
+    assert "00A0000000" not in _bodies()[0]
+    assert "with url: <url>" in _bodies()[0]
+
+
+@responses.activate
+def test_a_job_whose_success_lands_mid_check_is_not_listed_as_overdue(
+    mariadb_client: MariaDBClientBase, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Given a job that failed from 10:05 and succeeded at 12:04, read by a check
+    # whose success snapshot was taken just before that success landed
+    responses.add(responses.POST, TOPIC_URL, status=200)
+    _seed_run(mariadb_client, "pricing_refresh", "success", _utc(2026, 12, 7, 9, 5))
+    _seed_run(mariadb_client, "pricing_refresh", "success", _utc(2026, 12, 7, 12, 4))
+    monkeypatch.setattr(
+        mariadb_client,
+        "latest_successes",
+        lambda names: {"pricing_refresh": _utc(2026, 12, 7, 9, 5)},
+    )
+    clock = _Clock()
+    tick = _watched_tick(
+        mariadb_client, [Step("pricing_refresh", hourly(), lambda: None)], clock
+    )
+
+    # When the Tick runs at 12:05
+    _tick_at(tick, clock, _utc(2026, 12, 7, 12, 5))
+
+    # Then nothing is pushed
+    assert _titles() == []
+
+
+@responses.activate
+def test_a_reminder_that_fails_is_sent_at_the_next_tick(
+    mariadb_client: MariaDBClientBase,
+) -> None:
+    # Given an outage pushed at 12:05, and ntfy failing the 15:05 reminder once
+    responses.add(responses.POST, TOPIC_URL, status=200)
+    responses.add(responses.POST, TOPIC_URL, status=500)
+    responses.add(responses.POST, TOPIC_URL, status=200)
+    _seed_run(mariadb_client, "pricing_refresh", "success", _utc(2026, 12, 7, 9, 5))
+    steps = [Step("pricing_refresh", hourly(), _failing("HTTP 503"))]
+    clock = _Clock()
+    tick = _watched_tick(mariadb_client, steps, clock)
+
+    # When the Tick runs every ten minutes to 15:35
+    _tick_every_ten_minutes(
+        tick, clock, _utc(2026, 12, 7, 10, 5), _utc(2026, 12, 7, 15, 35)
+    )
+
+    # Then the reminder is retried once at 15:15 and not again after
+    assert _titles() == [
+        "octopus-app: jobs overdue",
+        "octopus-app: jobs still overdue",
+        "octopus-app: jobs still overdue",
+    ]
+
+
+@responses.activate
+def test_a_recovered_notice_that_fails_is_sent_at_the_next_tick(
+    mariadb_client: MariaDBClientBase,
+) -> None:
+    # Given an outage pushed at 12:05 that recovers by 13:15, and ntfy failing
+    # the first recovered notice
+    responses.add(responses.POST, TOPIC_URL, status=200)
+    responses.add(responses.POST, TOPIC_URL, status=500)
+    responses.add(responses.POST, TOPIC_URL, status=200)
+    _seed_run(mariadb_client, "pricing_refresh", "success", _utc(2026, 12, 7, 9, 5))
+    clock = _Clock()
+    steps = [
+        Step("pricing_refresh", hourly(), _fails_until(clock, _utc(2026, 12, 7, 13, 5)))
+    ]
+    tick = _watched_tick(mariadb_client, steps, clock)
+
+    # When the Tick runs every ten minutes to 13:45
+    _tick_every_ten_minutes(
+        tick, clock, _utc(2026, 12, 7, 10, 5), _utc(2026, 12, 7, 13, 45)
+    )
+
+    # Then the recovered notice is retried once at 13:25, still measured to 13:15
+    assert _titles() == [
+        "octopus-app: jobs overdue",
+        "octopus-app: jobs recovered",
+        "octopus-app: jobs recovered",
+    ]
+    assert "3 hours 15 minutes" in _bodies()[2]
+
+
+def _fails_from(
+    clock: _Clock, first_failure: datetime, error: str
+) -> Callable[[], None]:
+    def run() -> None:
+        if clock.now >= first_failure:
+            raise RuntimeError(error)
+
+    return run
+
+
+@responses.activate
+def test_a_held_recovered_notice_goes_out_before_a_new_outage_opened_overnight(
+    mariadb_client: MariaDBClientBase,
+) -> None:
+    # Given pricing pushed at 21:05 that recovers at 02:05 (held by quiet hours),
+    # and consumption failing since its 03:00 Due Time (Overdue from 05:05)
+    responses.add(responses.POST, TOPIC_URL, status=200)
+    _seed_run(mariadb_client, "pricing_refresh", "success", _utc(2026, 12, 7, 18, 5))
+    _seed_run(
+        mariadb_client, "consumption_refresh", "success", _utc(2026, 12, 7, 18, 5)
+    )
+    clock = _Clock()
+    steps = [
+        Step(
+            "pricing_refresh", hourly(), _fails_until(clock, _utc(2026, 12, 8, 1, 55))
+        ),
+        Step(
+            "consumption_refresh",
+            hourly(),
+            _fails_from(clock, _utc(2026, 12, 8, 3, 0), "down"),
+        ),
+    ]
+    tick = _watched_tick(mariadb_client, steps, clock, NIGHT)
+
+    # When the Tick runs every ten minutes from 19:05 to 08:05
+    _tick_every_ten_minutes(
+        tick, clock, _utc(2026, 12, 7, 19, 5), _utc(2026, 12, 8, 8, 5)
+    )
+
+    # Then at 08:05 the recovered notice goes out first, then the new outage
+    assert _titles() == [
+        "octopus-app: jobs overdue",
+        "octopus-app: jobs recovered",
+        "octopus-app: jobs overdue",
+    ]
+    assert _bodies()[2] == "consumption_refresh: failing (down)"
+
+
+@responses.activate
+def test_a_missed_day_ahead_forecast_is_overdue_two_hours_after_midnight_in_spring(
+    mariadb_client: MariaDBClientBase,
+) -> None:
+    # Given the Day-Ahead Forecast failing on 29 Mar 2026, the night the clocks
+    # go forward at 01:00 GMT (local midnight is 00:00 UTC)
+    responses.add(responses.POST, TOPIC_URL, status=200)
+    _seed_run(mariadb_client, "day_ahead_forecast", "success", _utc(2026, 3, 28, 0, 5))
+    steps = [
+        Step(
+            "day_ahead_forecast",
+            daily_at(time(0, 0)),
+            _failing("Day-ahead forecast not calculated"),
+            remind=False,
+        )
+    ]
+    clock = _Clock()
+    tick = _watched_tick(mariadb_client, steps, clock)
+
+    # When the Tick runs every ten minutes through the skipped hour to 01:55 UTC
+    _tick_every_ten_minutes(
+        tick, clock, _utc(2026, 3, 29, 0, 5), _utc(2026, 3, 29, 1, 55)
+    )
+
+    # Then nothing is pushed until 02:05 UTC (03:05 BST)
+    assert _titles() == []
+    _tick_at(tick, clock, _utc(2026, 3, 29, 2, 5))
+    assert _titles() == ["octopus-app: jobs overdue"]

@@ -17,7 +17,8 @@ from common.tick import OverdueJob
 MAX_ERROR_LENGTH = 200
 # Octopus request URLs carry meter identifiers; the topic is readable by anyone
 # holding its GUID, so URLs never leave job_run.
-_URL = re.compile(r"https?://\S+")
+# A connection error names only the path, after "url: " (no scheme).
+_URL = re.compile(r"https?://\S+|(?<=url: )\S+", re.IGNORECASE)
 
 
 def _line(job: OverdueJob) -> str:

@@ -60,7 +60,7 @@ Every alert in both apps now repeats every 3 hours: Hive Data Lost, Presence Sig
     - **A failed POST:** it is logged, the state is not advanced, and the next check retries it.
   - Push wording:
     - Titles: `<app>: jobs overdue`, `<app>: jobs still overdue`, `<app>: jobs recovered`.
-    - The body lists each job as `name: failing (error)`, `name: skipped` or `name: not run`, with any http(s) URL in the error replaced by `<url>` and each error then cut to 200 characters. Octopus request URLs carry meter identifiers (MPAN, MPRN, serial), and the topic is readable by anyone with its GUID; the full error stays in `job_run`. A failure with no message is listed as `name: failing`.
+    - The body lists each job as `name: failing (error)`, `name: skipped` or `name: not run`, with any http(s) URL in the error, and the path after "url:" in a connection error, replaced by `<url>` and each error then cut to 200 characters. Octopus request URLs carry meter identifiers (MPAN, MPRN, serial), and the topic is readable by anyone with its GUID; the full error stays in `job_run`. A failure with no message is listed as `name: failing`.
     - The recovered body uses `describe_duration`.
     - Open and reminder pushes are high priority with the `warning` tag. The recovered notice has default priority and the `white_check_mark` tag.
 - **Shared ntfy code (`common.ntfy`), moved from hive-app:**
