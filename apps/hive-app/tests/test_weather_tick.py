@@ -14,9 +14,10 @@ import responses
 from common.ntfy import NtfySettings
 from common.outage_alert import build_tick
 from common.tick import Tick
+from hive_app.common.config import LocationSettings
 from hive_app.data.mysql import model
 from hive_app.data.mysql.client import MariaDBClient
-from hive_app.main import weather_steps
+from hive_app.main import _build_weather_retriever, weather_steps
 
 TOPIC_URL = "https://ntfy.sh/home-monitoring-hive-weather-tick-test"
 TEN_MINUTES = timedelta(minutes=10)
@@ -110,14 +111,18 @@ def test_each_weather_refresh_runs_once_an_hour_at_the_05_tick(
     assert weather.forecast_runs == hours
 
 
+def _pushes() -> list[responses.Call]:
+    return [call for call in responses.calls if call.request.url == TOPIC_URL]
+
+
 def _titles() -> list[str]:
-    return [call.request.headers["Title"] for call in responses.calls]
+    return [call.request.headers["Title"] for call in _pushes()]
 
 
 def _bodies() -> list[str]:
     return [
         call.request.body.decode("utf-8") if call.request.body else ""
-        for call in responses.calls
+        for call in _pushes()
     ]
 
 
@@ -230,3 +235,46 @@ def test_a_forecast_refresh_failing_overnight_is_not_pushed_before_08_05(
     )
     assert _titles() == ["hive-app: jobs overdue"]
     assert _bodies() == [f"{FORECAST}: failing (Open-Meteo HTTP 503)"]
+
+
+OPEN_METEO_ENDPOINT = "https://api.open-meteo.com/v1/forecast"
+
+
+@responses.activate
+def test_a_malformed_forecast_response_never_puts_coordinates_in_the_push(
+    mariadb_client: MariaDBClient,
+) -> None:
+    # Given the real forecast refresh, and Open-Meteo answering with its echoed
+    # coordinates but no daily forecast, from 10:05 on
+    responses.add(responses.POST, TOPIC_URL, status=200)
+    responses.add(
+        responses.GET,
+        OPEN_METEO_ENDPOINT,
+        json={"latitude": 51.4, "longitude": -0.05, "timezone": "Europe/London"},
+    )
+    _seed_success(mariadb_client, FORECAST, _utc(2026, 12, 7, 9, 5))
+    clock = _Clock()
+    retriever = _build_weather_retriever(
+        LocationSettings(latitude=51.4, longitude=-0.05), mariadb_client
+    )
+    steps = [
+        step
+        for step in weather_steps(retriever, mariadb_client, clock)
+        if step.name == FORECAST
+    ]
+    tick = build_tick(
+        "hive-app", steps, mariadb_client, clock, NtfySettings(topic_url=TOPIC_URL)
+    )
+
+    # When the forecast is Overdue at the 12:05 Tick
+    _tick_every_ten_minutes(
+        tick, clock, _utc(2026, 12, 7, 10, 5), _utc(2026, 12, 7, 12, 5)
+    )
+
+    # Then the push names the failing refresh and the missing field, but
+    # carries no coordinates
+    assert _titles() == ["hive-app: jobs overdue"]
+    assert _bodies()[0].startswith(f"{FORECAST}: failing (")
+    assert "daily" in _bodies()[0]
+    assert "51.4" not in _bodies()[0]
+    assert "-0.05" not in _bodies()[0]

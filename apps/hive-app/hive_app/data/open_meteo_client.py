@@ -3,7 +3,7 @@ from datetime import UTC, date, datetime
 from typing import Any
 
 import requests
-from pydantic import BaseModel
+from pydantic import BaseModel, ValidationError
 
 from common.local_day import get_local_timezone
 from hive_app.common.config import LocationSettings
@@ -243,7 +243,19 @@ class OpenMeteoClient:
                 "timezone": get_local_timezone().key,
             }
         )
-        parsed = OpenMeteoForecastResponse.model_validate(payload)
+        try:
+            parsed = OpenMeteoForecastResponse.model_validate(payload)
+        except ValidationError as e:
+            # A validation error quotes its input, and the response echoes the
+            # coordinates; the job's error can reach the public ntfy topic, so
+            # name only the failing fields' paths.
+            fields = ", ".join(
+                ".".join(map(str, error["loc"]))
+                for error in e.errors(include_input=False)
+            )
+            raise ValueError(
+                f"Open-Meteo forecast response is malformed at: {fields}."
+            ) from None
         daily = parsed.daily
 
         min_temps = _values_or_nulls(daily.temperature_2m_min, len(daily.time))
