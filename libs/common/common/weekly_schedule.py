@@ -224,7 +224,9 @@ class WeeklySchedule:
         midnight the target in force, then each entry whose target differs from
         the last change; each runs to the next change, the last to the next
         midnight. A slot with no length (inside a clock change's skipped hour)
-        is dropped and the one before it ends where the next begins."""
+        is dropped, both before and after each end is clamped to the next kept
+        start, so no zero-length slot is returned. Equal neighbours are not
+        merged."""
         midnight = datetime(day.year, day.month, day.day)
         changes = [(0, self.target_at(midnight))]
         for start, target in self._entries[WEEKDAYS[day.weekday()]]:
@@ -242,7 +244,7 @@ class WeeklySchedule:
             for (begin, target), end in zip(changes, ends)
         ]
         kept = [span for span in spans if span[1] > span[0]]
-        return [
+        clamped = [
             ScheduleSlot(
                 starts,
                 min(ends_at, kept[i + 1][0]) if i + 1 < len(kept) else ends_at,
@@ -250,6 +252,7 @@ class WeeklySchedule:
             )
             for i, (starts, ends_at, target) in enumerate(kept)
         ]
+        return [slot for slot in clamped if slot.ends_at > slot.starts_at]
 
     def validate(self) -> None:
         """Refuse a week Hive must not be sent: it must hold exactly the seven
