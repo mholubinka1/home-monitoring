@@ -136,7 +136,7 @@ def build_tick(
     ntfy: NtfySettings | None,
 ) -> Tick:
     """The Tick, with the Outage Alert as its on_tick hook when ntfy is set."""
-    if ntfy is None:
+    if ntfy is None or not ntfy.topic_url:
         logger.warning(
             "ntfy is not configured; octopus-app will not send an Outage Alert."
         )

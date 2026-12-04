@@ -97,11 +97,16 @@ def test_an_overdue_job_is_pushed_to_the_configured_topic(
 
 
 @responses.activate
+@pytest.mark.parametrize(
+    "ntfy", [None, NtfySettings(topic_url="")], ids=["no section", "empty topic"]
+)
 def test_without_ntfy_a_warning_is_logged_and_the_tick_runs_with_no_alert(
-    mariadb_client: MariaDBClient, caplog: pytest.LogCaptureFixture
+    mariadb_client: MariaDBClient,
+    caplog: pytest.LogCaptureFixture,
+    ntfy: NtfySettings | None,
 ) -> None:
     with caplog.at_level(logging.WARNING):
-        _run_failing_job_until_12_05(mariadb_client, None)
+        _run_failing_job_until_12_05(mariadb_client, ntfy)
 
     assert len(responses.calls) == 0
     assert any(
