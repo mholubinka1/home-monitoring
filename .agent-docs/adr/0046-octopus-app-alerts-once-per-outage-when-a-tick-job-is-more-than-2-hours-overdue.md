@@ -19,7 +19,7 @@ The 2 hours comes from the data: in the 14 days to 2026-12-04 octopus-app had 5 
 
 ## Consequences
 
-- The alert cannot fire while octopus-app itself is stopped, crash-looping, or has a dead Tick loop.
+- The alert cannot fire while octopus-app itself is stopped, crash-looping, or has a dead Tick loop, nor while MariaDB is unreachable (the check reads `job_run`; the failure is logged).
 - The outage state is in memory, so a restart in the middle of an outage may send one extra push.
 - With no `ntfy:` section configured, octopus-app logs a warning and sends nothing.
 - The ntfy client, quiet hours and the reminder interval move to `libs/common`. The reminder interval becomes 3 hours for every alert in both apps: this amends ADR-0031's hourly repeat, and Heating Unreachable gains a reminder it did not have.

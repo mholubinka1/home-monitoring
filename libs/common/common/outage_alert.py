@@ -23,7 +23,8 @@ _URL = re.compile(r"https?://\S+|(?<=url: )\S+", re.IGNORECASE)
 
 def _line(job: OverdueJob) -> str:
     if job.status == "failing" and job.error:
-        error = _URL.sub("<url>", job.error)[:MAX_ERROR_LENGTH]
+        # One line per job: a multi-line error (SQL, tracebacks) is folded.
+        error = " ".join(_URL.sub("<url>", job.error).split())[:MAX_ERROR_LENGTH]
         return f"{job.name}: failing ({error})"
     return f"{job.name}: {job.status}"
 

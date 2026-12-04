@@ -753,3 +753,23 @@ def test_a_missed_day_ahead_forecast_is_overdue_two_hours_after_midnight_in_spri
     assert _titles() == []
     _tick_at(tick, clock, _utc(2026, 3, 29, 2, 5))
     assert _titles() == ["octopus-app: jobs overdue"]
+
+
+@responses.activate
+def test_a_multi_line_error_stays_on_its_job_line(
+    mariadb_client: MariaDBClientBase,
+) -> None:
+    # Given a job failing with an error that spans lines, as database errors do
+    responses.add(responses.POST, TOPIC_URL, status=200)
+    _seed_run(mariadb_client, "pricing_refresh", "success", _utc(2026, 12, 7, 9, 5))
+    steps = [Step("pricing_refresh", hourly(), _failing("boom\n[SQL: SELECT 1]"))]
+    clock = _Clock()
+    tick = _watched_tick(mariadb_client, steps, clock)
+
+    # When it is Overdue at the 12:05 Tick
+    _tick_every_ten_minutes(
+        tick, clock, _utc(2026, 12, 7, 10, 5), _utc(2026, 12, 7, 12, 5)
+    )
+
+    # Then its error is on one line, so the list keeps one job per line
+    assert _bodies() == ["pricing_refresh: failing (boom [SQL: SELECT 1])"]
