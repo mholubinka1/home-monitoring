@@ -83,17 +83,16 @@ def test_a_days_slots_come_back_as_stored_instants_around_the_entry() -> None:
     ]
 
 
-def test_on_the_spring_change_a_slot_inside_the_skipped_hour_is_dropped() -> None:
-    # Sunday 2026-03-29: 01:00-02:00 local never happens. The 19 C entry at
-    # 01:30 lies wholly inside it, so it is dropped, and the slot before it
-    # ends where the next begins (02:00 BST, 01:00 UTC).
+def test_on_the_spring_change_no_slot_inside_the_skipped_hour_is_kept() -> None:
+    # Sunday 2026-03-29: 01:00-02:00 local never happens, so neither the 12 C
+    # entry at 01:00 nor the 19 C entry at 01:30 is ever in force: 7 C runs
+    # straight into 16 C at 02:00 BST (01:00 UTC), with no zero-length slot.
     week = WeeklySchedule(
         _hive_week(sunday=[(0, 7.0), (60, 12.0), (90, 19.0), (120, 16.0)])
     )
 
     assert week.day_slots(date(2026, 3, 29)) == [
         ScheduleSlot(datetime(2026, 3, 29, 0, 0), datetime(2026, 3, 29, 1, 0), 7.0),
-        ScheduleSlot(datetime(2026, 3, 29, 1, 0), datetime(2026, 3, 29, 1, 0), 12.0),
         ScheduleSlot(datetime(2026, 3, 29, 1, 0), datetime(2026, 3, 29, 23, 0), 16.0),
     ]
 
