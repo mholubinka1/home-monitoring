@@ -127,7 +127,7 @@ The one background thread that runs the Tick's ordered list of due jobs, one at 
 _Avoid_: job thread, executor
 
 **Overdue Job**:
-An octopus-app Tick job whose latest Due Time passed more than 2 hours ago with no success since then, whether its attempts are failing or being skipped. The Day-Ahead Forecast counts as due at 00:00 local.
+An octopus-app Tick job whose Due Time as it stood 2 hours ago still has no success (an hourly job failing since 10:00 is Overdue at 12:05), whether its attempts are failing or being skipped. The Day-Ahead Forecast counts as due at 00:00 local.
 _Avoid_: stale job, failing job (a single failure is not Overdue)
 
 **Outage Alert**:

@@ -8,7 +8,7 @@ Separately, hive-app's alerts repeat every hour while an outage lasts, which the
 
 ## Solution
 
-octopus-app sends an **Outage Alert** by ntfy when any of its Tick jobs is an **Overdue Job**: more than 2 hours past its own Due Time with no success since then. One outage is one incident:
+octopus-app sends an **Outage Alert** by ntfy when any of its Tick jobs is an **Overdue Job**: the Due Time it had 2 hours ago still has no success. For example, an hourly job failing since its 10:00 Due Time is Overdue at the 12:05 Tick, and the 04:00 daily chain at 06:05. One outage is one incident:
 
 - one push when it opens, listing every Overdue Job as failing, skipped or not run, with the latest error
 - a reminder at least 3 hours after the last push, listing the jobs Overdue at that moment, including any that joined since
@@ -41,18 +41,18 @@ Every alert in both apps now repeats every 3 hours: Hive Data Lost, Presence Sig
 
 - **Overdue rule, in the shared Tick module (`common.tick`).**
   - `Step` gains `remind: bool = True`.
-  - A new `Tick.overdue(now)` returns the Overdue Jobs at `now`, using each Step's own due rule: its latest Due Time is more than 2 hours (`OVERDUE_AFTER`, a constant) before `now`, and `latest_successes` holds no success at or after that Due Time.
+  - A new `Tick.overdue(now)` returns the Overdue Jobs at `now`, using each Step's own due rule: its Due Time as at `now - OVERDUE_AFTER` (2 hours, a constant) has no success at or after it in `latest_successes`. That Due Time is the one reported, and the earliest of them is when the outage began.
   - Each Overdue Job carries its name, its Due Time, its `remind` flag, and the status of its latest `job_run` row since the Due Time (`failure`, `skipped`, or `not run` when there is none, as with a hung Worker), plus that row's error, for a failure.
   - Steps with no Due Time (`every_tick()`) are never Overdue.
 - **The `on_tick` hook.**
-  - `Tick` takes an optional `on_tick: Callable[[datetime], None]`. It is called at the start of every `tick(now)`, before the busy check, so it still runs while the Worker hangs.
+  - `Tick` takes an optional `on_tick: Callable[[datetime, list[OverdueJob]], None]`. At the start of every `tick(now)`, before the busy check, the Tick works out `overdue(now)` and calls it with the result, so it still runs while the Worker hangs. Without a hook the Tick does no extra reads.
   - An exception from it is logged and never stops the Tick.
 - **Shared store read.**
   - `MariaDBClientBase` gains a read of the latest `job_run` row (status, error) for one job since a given instant.
   - It is called only for Overdue Jobs (at most 13, and only during an outage), as an indexed lookup.
 - **Outage Alert, a new shared module (`common.outage_alert`).**
   - `OutageAlert(app_name, notifier, quiet_hours)` holds the outage state in memory, like [ADR-0031](../adr/0031-hive-data-lost-alert-replaces-the-reauth-alert.md).
-  - Its `check(now, overdue)` is called by octopus-app's `on_tick` with `tick.overdue(now)`. It runs at every Tick, quiet hours included, so its state always follows the data, and only the sends are held back:
+  - Its `check(now, overdue)` is octopus-app's `on_tick`. It runs at every Tick, quiet hours included, so its state always follows the data, and only the sends are held back:
     - **No outage open, Overdue Jobs present:** the outage opens, and `began` is the earliest of their Due Times. The open push is sent at once, or at the first check after quiet hours if it is still open by then.
     - **Outage open and pushed:** a reminder is sent when at least `REMIND_EVERY` (3 h) has passed since the last push, at least one Overdue Job has `remind` set, and it is not quiet. It lists the jobs Overdue at that moment.
     - **Outage open, nothing Overdue:** the outage ends at this check's `now`. If the open push was sent, a recovered notice with the length `ended - began` goes out now, or at the first check after quiet hours. If the open push was never sent (opened and healed inside quiet hours), nothing is sent.
@@ -88,7 +88,7 @@ Every alert in both apps now repeats every 3 hours: Hive Data Lost, Presence Sig
   - Setup:
     - a real `Tick` driven at chosen instants by a fake clock
     - `job_run` seeded in the SQLite test database
-    - an `OutageAlert` wired as `on_tick` with `tick.overdue`
+    - an `OutageAlert` whose `check` is the Tick's `on_tick`
     - ntfy captured by `responses`
   - Covers:
     - no push before 2 hours, then the open push at the first Tick after

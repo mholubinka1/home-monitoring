@@ -52,7 +52,7 @@ The shared `REMIND_EVERY` becomes 3 hours, so Hive Data Lost and Presence Signal
 
 The changes:
 
-- **Tick module:** `common.tick` gains `Tick.overdue(now)`: each Step more than 2 hours past its own Due Time with no success since, carrying the status of its latest `job_run` row since then (failing with its error, skipped, or not run). `Tick` gains an optional `on_tick` hook, called at the start of every `tick(now)` before the busy check. An exception from the hook is logged.
+- **Tick module:** `common.tick` gains `Tick.overdue(now)`: each Step whose Due Time as at 2 hours ago still has no success, carrying the status of its latest `job_run` row since then (failing with its error, skipped, or not run). `Tick` gains an optional `on_tick(now, overdue)` hook, called with `overdue(now)` at the start of every `tick(now)` before the busy check. An exception from the hook is logged.
 - **MariaDB client:** `MariaDBClientBase` gains a read of one job's latest `job_run` row since an instant.
 - **Outage Alert:** a new `common.outage_alert` module sends one open push listing the Overdue Jobs, and one recovered notice with the outage length once none is left.
 - **octopus-app:** an optional `ntfy:` section (documented in the config template) wires the alert as the Tick's `on_tick`. Without it, a warning is logged.
