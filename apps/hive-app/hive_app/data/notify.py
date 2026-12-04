@@ -15,7 +15,7 @@ RUNBOOK_URL = (
 
 
 class NtfyDataNotifier:
-    """Posts the "Hive data lost" (and hourly "still lost") and "Hive data
+    """Posts the "Hive data lost" (and 3-hourly "still lost") and "Hive data
     restored" notifications to a configured ntfy.sh topic URL (see ADR-0031).
     ntfy.sh's public-topic API needs no auth/JSON: a plain-text body POSTed to
     the topic URL, with Title/Priority/Tags/Click sent as headers (which must

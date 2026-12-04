@@ -520,3 +520,23 @@ def test_a_day_ahead_only_outage_recovers_the_next_night_with_the_notice_held_to
     assert _titles() == ["octopus-app: jobs overdue"]
     _tick_at(tick, clock, _utc(2026, 12, 8, 8, 5))
     assert _titles() == ["octopus-app: jobs overdue", "octopus-app: jobs recovered"]
+
+
+@responses.activate
+def test_a_failure_with_no_message_is_listed_as_failing_without_empty_brackets(
+    mariadb_client: MariaDBClientBase,
+) -> None:
+    # Given an hourly job failing since 10:05 with an exception that has no message
+    responses.add(responses.POST, TOPIC_URL, status=200)
+    _seed_run(mariadb_client, "pricing_refresh", "success", _utc(2026, 12, 7, 9, 5))
+    steps = [Step("pricing_refresh", hourly(), _failing(""))]
+    clock = _Clock()
+    tick = _watched_tick(mariadb_client, steps, clock)
+
+    # When it is Overdue at the 12:05 Tick
+    _tick_every_ten_minutes(
+        tick, clock, _utc(2026, 12, 7, 10, 5), _utc(2026, 12, 7, 12, 5)
+    )
+
+    # Then the push lists it as failing, with no empty brackets
+    assert _bodies() == ["pricing_refresh: failing"]

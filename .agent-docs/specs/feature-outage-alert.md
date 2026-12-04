@@ -51,7 +51,7 @@ Every alert in both apps now repeats every 3 hours: Hive Data Lost, Presence Sig
   - `MariaDBClientBase` gains a read of the latest `job_run` row (status, error) for one job since a given instant.
   - It is called only for Overdue Jobs (at most 13, and only during an outage), as an indexed lookup.
 - **Outage Alert, a new shared module (`common.outage_alert`).**
-  - `OutageAlert(app_name, notifier, quiet_hours)` holds the outage state in memory, like [ADR-0031](../adr/0031-hive-data-lost-alert-replaces-the-reauth-alert.md).
+  - `OutageAlert(app_name, client, quiet_hours)`, where `client` is the shared ntfy client, holds the outage state in memory, like [ADR-0031](../adr/0031-hive-data-lost-alert-replaces-the-reauth-alert.md).
   - Its `check(now, overdue)` is octopus-app's `on_tick`. It runs at every Tick, quiet hours included, so its state always follows the data, and only the sends are held back:
     - **No outage open, Overdue Jobs present:** the outage opens, and `began` is the earliest of their Due Times. The open push is sent at once, or at the first check after quiet hours if it is still open by then.
     - **Outage open and pushed:** a reminder is sent when at least `REMIND_EVERY` (3 h) has passed since the last push, at least one Overdue Job has `remind` set, and it is not quiet. It lists the jobs Overdue at that moment.

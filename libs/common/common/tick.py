@@ -193,7 +193,10 @@ class Tick:
         return self._start(due, last, now)
 
     def overdue(self, now: datetime) -> list[OverdueJob]:
-        """Steps whose Due Time as at now - OVERDUE_AFTER has no success since."""
+        """Steps whose Due Time as at now - OVERDUE_AFTER has no success since.
+
+        Steps due on every tick have no Due Time, so they are never Overdue.
+        """
         then = now - OVERDUE_AFTER
         last = self._store.latest_successes([s.name for s in self._steps])
         jobs = []

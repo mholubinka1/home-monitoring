@@ -17,8 +17,8 @@ MAX_ERROR_LENGTH = 200
 
 
 def _line(job: OverdueJob) -> str:
-    if job.status == "failing":
-        return f"{job.name}: failing ({(job.error or '')[:MAX_ERROR_LENGTH]})"
+    if job.status == "failing" and job.error:
+        return f"{job.name}: failing ({job.error[:MAX_ERROR_LENGTH]})"
     return f"{job.name}: {job.status}"
 
 
