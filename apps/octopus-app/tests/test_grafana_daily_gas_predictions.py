@@ -121,3 +121,40 @@ def test_the_queries_document_carries_daily_gas_and_the_lock_table() -> None:
         document.index("## Schema assumed") : document.index("## Retired tables")
     ]
     assert "heating_forecast_lock" in schema
+
+
+BAR_FIELDS = (
+    "gas_kwh",
+    "unit_cost_gbp",
+    "standing_charge_gbp",
+    "expected_kwh",
+    "expected_unit_cost_gbp",
+    "expected_standing_charge_gbp",
+)
+TWELVE_HOURS_MS = 12 * 60 * 60 * 1000
+
+
+def test_every_bar_is_half_a_day_apart_so_actual_and_estimate_fit_side_by_side() -> (
+    None
+):
+    overrides = _overrides()
+
+    # Grafana 10.4 sizes a bar from the gap to that series' next kept point:
+    # a kept null 12 h after each day's point makes each bar about 7 h wide,
+    # so the midnight actual and the noon estimate never overlap or cross midnight
+    for field in BAR_FIELDS:
+        assert overrides[field].get("custom.insertNulls") == TWELVE_HOURS_MS, field
+        assert overrides[field].get("custom.spanNulls") is False, field
+
+
+def test_the_outdoor_lines_keep_their_own_gap_rules_and_stay_at_midnight() -> None:
+    overrides = _overrides()
+    targets = _targets()
+
+    # the solid line still breaks only at a missing day, the dashed line joins up
+    assert overrides["outdoor_mean"]["custom.insertNulls"] == 3 * TWELVE_HOURS_MS
+    assert overrides["outdoor_mean"]["custom.spanNulls"] is False
+    assert "custom.insertNulls" not in overrides["outdoor_forecast"]
+    assert overrides["outdoor_forecast"]["custom.spanNulls"] is True
+    for ref in ("C", "F"):
+        assert "INTERVAL 12 HOUR" not in targets[ref], ref

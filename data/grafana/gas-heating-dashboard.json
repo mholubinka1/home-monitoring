@@ -454,7 +454,7 @@
         "type": "mysql",
         "uid": "${DS_MYSQL}"
       },
-      "description": "Daily gas as bars, in kWh or pounds (the Daily gas unit switch at the top). Pounds are split into the unit cost (kWh x the unit rate) and the standing charge. Days without a complete gas figure are gaps, never zeros. The lighter predicted bars sit in the second half of each day beside the actual bar. Past days show the Locked Gas Prediction (the day's first successful prediction, 04:00 unless that run had no forecast), kept from the deploy on; today and the next days show the heating model's current estimate (none when there is no usable model); in pounds they use the unit rate and standing charge in force on the day, so a rate change inside the week is not foreseen. A day whose gas hasn't arrived shows the predicted bar alone. The solid green line is the daily mean outdoor temperature for complete London days (right axis); the dashed green line is the outdoor mean forecast for the next 7 days.",
+      "description": "Daily gas as bars, in kWh or pounds (the Daily gas unit switch at the top). Pounds are split into the unit cost (kWh x the unit rate) and the standing charge. Days without a complete gas figure are gaps, never zeros. Each bar is about 7 hours wide: the actual bar sits in the morning of its day and the lighter predicted bar in the afternoon, so the two stand side by side and never cross midnight. Past days show the Locked Gas Prediction (the day's first successful prediction, 04:00 unless that run had no forecast), kept from the deploy on; today and the next days show the heating model's current estimate (none when there is no usable model); in pounds they use the unit rate and standing charge in force on the day, so a rate change inside the week is not foreseen. A day whose gas hasn't arrived shows the predicted bar alone. The solid green line is the daily mean outdoor temperature for complete London days (right axis); the dashed green line is the outdoor mean forecast for the next 7 days.",
       "fieldConfig": {
         "defaults": {
           "color": {
@@ -512,6 +512,14 @@
             },
             "properties": [
               {
+                "id": "custom.insertNulls",
+                "value": 43200000
+              },
+              {
+                "id": "custom.spanNulls",
+                "value": false
+              },
+              {
                 "id": "color",
                 "value": {
                   "fixedColor": "orange",
@@ -530,6 +538,14 @@
               "options": "unit_cost_gbp"
             },
             "properties": [
+              {
+                "id": "custom.insertNulls",
+                "value": 43200000
+              },
+              {
+                "id": "custom.spanNulls",
+                "value": false
+              },
               {
                 "id": "color",
                 "value": {
@@ -560,6 +576,14 @@
               "options": "standing_charge_gbp"
             },
             "properties": [
+              {
+                "id": "custom.insertNulls",
+                "value": 43200000
+              },
+              {
+                "id": "custom.spanNulls",
+                "value": false
+              },
               {
                 "id": "color",
                 "value": {
@@ -638,6 +662,14 @@
             },
             "properties": [
               {
+                "id": "custom.insertNulls",
+                "value": 43200000
+              },
+              {
+                "id": "custom.spanNulls",
+                "value": false
+              },
+              {
                 "id": "color",
                 "value": {
                   "fixedColor": "orange",
@@ -664,6 +696,14 @@
               "options": "expected_unit_cost_gbp"
             },
             "properties": [
+              {
+                "id": "custom.insertNulls",
+                "value": 43200000
+              },
+              {
+                "id": "custom.spanNulls",
+                "value": false
+              },
               {
                 "id": "color",
                 "value": {
@@ -698,6 +738,14 @@
               "options": "expected_standing_charge_gbp"
             },
             "properties": [
+              {
+                "id": "custom.insertNulls",
+                "value": 43200000
+              },
+              {
+                "id": "custom.spanNulls",
+                "value": false
+              },
               {
                 "id": "color",
                 "value": {
