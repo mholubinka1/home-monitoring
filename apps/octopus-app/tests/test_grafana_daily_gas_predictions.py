@@ -104,7 +104,9 @@ def test_the_join_point_is_the_newest_complete_day_before_today() -> None:
 
     # the newest complete day, however old, as the temperatures panel joins
     # at the newest reading however old
-    assert "MAX(day)" in latest
+    assert "ORDER BY day DESC LIMIT 1" in latest
+    # read once: MariaDB evaluates a CTE again for every reference
+    assert sql.count("FROM daily") == 1
     # today completes at its last hourly reading but is forecast, not joined
     assert f"day < {TODAY_LOCAL}" in latest
 

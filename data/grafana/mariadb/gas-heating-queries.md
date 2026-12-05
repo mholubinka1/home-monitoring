@@ -76,8 +76,7 @@ The queries changed by the dashboard review were run on a throwaway `mariadb:lat
 | Daily Gas A, B, C (actual gas, cost, observed outdoor mean) | 11, 11, 13 | 85 MiB | last complete gas day 2 December |
 | Daily Gas D (expected kWh) | 20 | 84 MiB | 14 locked days, then 6 forecast days, all at 12:00 local |
 | Daily Gas E (expected pounds) | 20 | 84 MiB | as D, priced |
-| Daily Gas F (outdoor forecast) | 7 | 84 MiB | today and the next 6 days |
-| Daily Gas F with its join point (re-measured the same day, weather tables only, idle 67 MiB) | 8 | 70 MiB | 4 December 11.0 C, the same time and value as C's last row, then today and the next 6 days |
+| Daily Gas F (outdoor forecast, with its join point; re-measured the same way on a copy of the weather tables only, idle 67 MiB) | 8 | 71 MiB | 4 December 11.0 C, the same time and value as C's last row, then today and the next 6 days |
 | Minutes Below Comfort (30 days) | 29 | 84 MiB | 6 November to today |
 | Daily Outdoor Temperature Band A (365 days) | 364 | 89 MiB | the slowest, 0.8 s |
 | Daily Outdoor Temperature Band B, C (forecast) | 1, 1 | 84 MiB | only today fell inside the window, so both queries were removed |
@@ -504,16 +503,16 @@ daily AS (
   )
 ),
 latest AS (
-  SELECT MAX(day) AS day FROM daily
+  SELECT day, mean_temp FROM daily
   WHERE day < DATE(CONVERT_TZ(UTC_TIMESTAMP(), 'UTC', '${timezone}'))
+  ORDER BY day DESC LIMIT 1
 )
 SELECT time, outdoor_forecast
 FROM (
   SELECT
     CONVERT_TZ(CAST(day AS DATETIME), '${timezone}', 'UTC') AS time,
     ROUND(mean_temp, 1) AS outdoor_forecast
-  FROM daily
-  WHERE day = (SELECT day FROM latest)
+  FROM latest
   UNION ALL
   SELECT
     CONVERT_TZ(CAST(f.target_date AS DATETIME), '${timezone}', 'UTC') AS time,
