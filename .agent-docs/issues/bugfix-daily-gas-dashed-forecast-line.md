@@ -1,3 +1,5 @@
+> Work complete — PR ready to merge.
+
 # Issues: bugfix-daily-gas-dashed-forecast-line
 
 ## Daily Gas: dashed outdoor forecast starts at the last observed daily mean
