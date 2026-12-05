@@ -78,6 +78,37 @@ def test_the_outdoor_forecast_continues_the_observed_mean_for_7_days() -> None:
     assert forecast["displayName"] == "outdoor forecast"
 
 
+def _observed_daily_means_sql() -> str:
+    """Query C's own complete-day means: everything before its final SELECT."""
+    observed = _targets()["C"]
+    return observed[: observed.index("\nSELECT time, outdoor_mean")]
+
+
+def test_the_outdoor_forecast_starts_at_the_point_the_observed_mean_ends_on() -> None:
+    sql = _targets()["F"]
+
+    # the same complete London days over the same window as the solid line
+    assert sql.startswith(_observed_daily_means_sql())
+    # stamped and rounded as the solid line's points, so the two lines share it
+    anchor, forecast = sql.split("UNION ALL")
+    assert "CONVERT_TZ(CAST(day AS DATETIME), '${timezone}', 'UTC') AS time" in anchor
+    assert "ROUND(mean_temp, 1) AS outdoor_forecast" in anchor
+    assert "FROM weather_forecast" in forecast
+
+
+def test_the_join_point_is_the_newest_complete_day_before_today() -> None:
+    sql = _targets()["F"]
+    latest = sql[
+        sql.index("latest AS (") : sql.index("\nSELECT time, outdoor_forecast")
+    ]
+
+    # the newest complete day, however old, as the temperatures panel joins
+    # at the newest reading however old
+    assert "MAX(day)" in latest
+    # today completes at its last hourly reading but is forecast, not joined
+    assert f"day < {TODAY_LOCAL}" in latest
+
+
 def test_the_queries_document_carries_daily_gas_and_the_lock_table() -> None:
     document = QUERIES_DOCUMENT.read_text(encoding="utf-8")
     targets = _targets()

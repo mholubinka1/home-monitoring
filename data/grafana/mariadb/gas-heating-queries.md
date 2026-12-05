@@ -77,6 +77,7 @@ The queries changed by the dashboard review were run on a throwaway `mariadb:lat
 | Daily Gas D (expected kWh) | 20 | 84 MiB | 14 locked days, then 6 forecast days, all at 12:00 local |
 | Daily Gas E (expected pounds) | 20 | 84 MiB | as D, priced |
 | Daily Gas F (outdoor forecast) | 7 | 84 MiB | today and the next 6 days |
+| Daily Gas F with its join point (re-measured the same day, weather tables only, idle 67 MiB) | 8 | 70 MiB | 4 December 11.0 C, the same time and value as C's last row, then today and the next 6 days |
 | Minutes Below Comfort (30 days) | 29 | 84 MiB | 6 November to today |
 | Daily Outdoor Temperature Band A (365 days) | 364 | 89 MiB | the slowest, 0.8 s |
 | Daily Outdoor Temperature Band B, C (forecast) | 1, 1 | 84 MiB | only today fell inside the window, so both queries were removed |
@@ -391,7 +392,7 @@ ORDER BY time;
 - **Pounds (B):** 14 October is unit cost 1.1548 (13.45352 kWh x 8.58396p) plus standing charge 0.2924, 1.4472 together; the same day rebuilt from the raw half-hour readings with the cost forecast's own formula (sum of kWh x unit rate, plus the standing charge) is 1.4473. Pounds only exist from 1 July 2026: the Pi holds gas rates from 30 June 2026 only, so earlier days have no rate and draw as gaps in the pounds view.
 - **Outdoor (C):** 3 October 15.7 C, 4 October 16.2 C, ... 15 October 17.2 C, and none for the current day (not complete yet).
 
-Queries D and E, the expected gas bars (D when the unit is kWh, E when it is pounds, like A and B), drawn with a lower fill opacity and an `expected` label in the second half of each day (12:00 London), beside the actual bar in the first half. Each is two branches. Days before today come from `heating_forecast_lock`, the Locked Gas Prediction: the day's first successful prediction (the 04:00 run, unless that run had no weather forecast), kept from the deploy on, with no model filter since each lock names its own model; a day whose gas has not arrived therefore shows the predicted bar alone. Today and later come from `heating_forecast_day`, using only the rows computed from the **latest usable** heating model (the cost forecast makes the same choice, so a refit that fails never leaves the bars on a stale model) and only from today's London date on; with no usable model there are no bars for those days. In pounds each branch prices its day with the rate and standing charge in force at the day's London midnight, the same lookup as query B, so a rate change inside the week is not foreseen, and a day with no agreement or rate row has no pounds bar (a gap, not a zero). The bars stack the same way as the actual ones and are labelled `estimated` because they are a projection. Query F is the outdoor forecast: the latest `weather_forecast` mean for today and the next 6 London days, drawn as a dashed green line at local midnight like the observed mean, on the right axis. Deploy octopus-app first so `heating_forecast_lock` exists, then import the dashboard: without the table queries D and E fail, today's bars included.
+Queries D and E, the expected gas bars (D when the unit is kWh, E when it is pounds, like A and B), drawn with a lower fill opacity and an `expected` label in the second half of each day (12:00 London), beside the actual bar in the first half. Each is two branches. Days before today come from `heating_forecast_lock`, the Locked Gas Prediction: the day's first successful prediction (the 04:00 run, unless that run had no weather forecast), kept from the deploy on, with no model filter since each lock names its own model; a day whose gas has not arrived therefore shows the predicted bar alone. Today and later come from `heating_forecast_day`, using only the rows computed from the **latest usable** heating model (the cost forecast makes the same choice, so a refit that fails never leaves the bars on a stale model) and only from today's London date on; with no usable model there are no bars for those days. In pounds each branch prices its day with the rate and standing charge in force at the day's London midnight, the same lookup as query B, so a rate change inside the week is not foreseen, and a day with no agreement or rate row has no pounds bar (a gap, not a zero). The bars stack the same way as the actual ones and are labelled `estimated` because they are a projection. Query F is the outdoor forecast: the latest `weather_forecast` mean for today and the next 6 London days, drawn as a dashed green line at local midnight like the observed mean, on the right axis. Its first point is the solid line's last one, so the two lines meet as they do on the temperatures panel: the newest complete London day before today, worked out with query C's own SQL over C's window (copied verbatim, so the value and the stamp are the same). Like the temperatures panel's join at the newest reading, it has no age limit, so when yesterday is incomplete the dashed line starts at the day before and draws across the missing day, where the solid line breaks. Today is never the join point, even after its last hourly reading completes it, because today is forecast. Deploy octopus-app first so `heating_forecast_lock` exists, then import the dashboard: without the table queries D and E fail, today's bars included.
 
 ```sql
 SELECT time, expected_kwh
@@ -465,11 +466,55 @@ WHERE $__timeFilter(time)
 ORDER BY time;
 ```
 
-Query F, the outdoor forecast line:
+Query F, the outdoor forecast line, joined to the observed mean:
 
 ```sql
+WITH wx AS (
+  SELECT observed_at, temp
+  FROM (
+    SELECT
+      w.observed_at, w.temp,
+      ROW_NUMBER() OVER (
+        PARTITION BY w.observed_at
+        ORDER BY (COALESCE(w.source, '') = 'open-meteo-archive'), w.id
+      ) AS preference
+    FROM weather_observation w
+    WHERE w.temp IS NOT NULL
+      AND w.observed_at >= $__timeFrom() - INTERVAL 2 DAY
+      AND w.observed_at <= $__timeTo() + INTERVAL 1 DAY
+      AND w.location = (
+        SELECT l.location FROM weather_observation l
+        ORDER BY l.observed_at DESC, l.id DESC LIMIT 1
+      )
+  ) ranked
+  WHERE preference = 1
+),
+daily AS (
+  SELECT
+    DATE(CONVERT_TZ(observed_at, 'UTC', '${timezone}')) AS day,
+    AVG(temp) AS mean_temp,
+    MIN(temp) AS min_temp,
+    MAX(temp) AS max_temp
+  FROM wx
+  GROUP BY DATE(CONVERT_TZ(observed_at, 'UTC', '${timezone}'))
+  HAVING COUNT(*) = TIMESTAMPDIFF(
+    HOUR,
+    CONVERT_TZ(CAST(day AS DATETIME), '${timezone}', 'UTC'),
+    CONVERT_TZ(CAST(day + INTERVAL 1 DAY AS DATETIME), '${timezone}', 'UTC')
+  )
+),
+latest AS (
+  SELECT MAX(day) AS day FROM daily
+  WHERE day < DATE(CONVERT_TZ(UTC_TIMESTAMP(), 'UTC', '${timezone}'))
+)
 SELECT time, outdoor_forecast
 FROM (
+  SELECT
+    CONVERT_TZ(CAST(day AS DATETIME), '${timezone}', 'UTC') AS time,
+    ROUND(mean_temp, 1) AS outdoor_forecast
+  FROM daily
+  WHERE day = (SELECT day FROM latest)
+  UNION ALL
   SELECT
     CONVERT_TZ(CAST(f.target_date AS DATETIME), '${timezone}', 'UTC') AS time,
     ROUND(f.mean_temp, 1) AS outdoor_forecast
