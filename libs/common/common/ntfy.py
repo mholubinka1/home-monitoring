@@ -9,6 +9,11 @@ REQUEST_TIMEOUT_SECONDS = 10
 REMIND_EVERY = timedelta(hours=3)
 
 
+class NtfyDeliveryError(Exception):
+    """A push failed. The message never holds the topic URL, which is the
+    secret that lets anyone post to the topic."""
+
+
 class NtfyClient:
     """Posts a plain-text message to an ntfy.sh topic URL (see ADR-0031 and ADR-0046).
     ntfy.sh's public-topic API needs no auth/JSON: a plain-text body POSTed to
@@ -19,13 +24,21 @@ class NtfyClient:
         self._topic_url = topic_url
 
     def post(self, body: str, headers: dict[str, str]) -> None:
-        response = requests.post(
-            self._topic_url,
-            data=body.encode("utf-8"),
-            headers=headers,
-            timeout=REQUEST_TIMEOUT_SECONDS,
-        )
-        response.raise_for_status()
+        try:
+            response = requests.post(
+                self._topic_url,
+                data=body.encode("utf-8"),
+                headers=headers,
+                timeout=REQUEST_TIMEOUT_SECONDS,
+            )
+            response.raise_for_status()
+        except requests.RequestException as error:
+            # from None: the original's message and request carry the topic URL.
+            if error.response is not None:
+                reason = f"HTTP {error.response.status_code}"
+            else:
+                reason = type(error).__name__
+            raise NtfyDeliveryError(f"ntfy push failed: {reason}") from None
 
 
 def describe_duration(duration: timedelta) -> str:
