@@ -199,9 +199,10 @@ def _write_forecast(
     inputs: _RunInputs,
     stored: StoredHeatingModel,
     now: datetime,
-) -> bool:
-    """Rewrites the forecast from the stored model; False when no baseload
-    can be measured."""
+) -> bool | None:
+    """Rewrites the forecast from the stored model and locks today's row;
+    whether today had a row to lock, or None when no baseload can be
+    measured."""
     model_id = stored.id
     params = _Params.from_record(stored.model)
     derived = _derive(inputs, params.weight, params.threshold)
@@ -211,7 +212,7 @@ def _write_forecast(
             f"{model_id}; the forecast table is emptied."
         )
         mariadb.clear_heating_forecast_days()
-        return False
+        return None
     forecast = _forecast_rows(mariadb, inputs, derived, params)
     if not forecast:
         # A forecast from days ago is worse than none, so the table is emptied.
@@ -220,10 +221,15 @@ def _write_forecast(
             f"{model_id}; the forecast table is emptied."
         )
     mariadb.replace_heating_forecast_days(model_id, forecast, now)
-    for row in forecast:
-        if row.date == inputs.today:
-            mariadb.lock_heating_forecast_day(model_id, row, now)
-    return True
+    today = next((row for row in forecast if row.date == inputs.today), None)
+    if today is not None:
+        mariadb.lock_heating_forecast_day(model_id, today, now)
+    elif forecast:
+        logger.warning(
+            f"Heating model refresh: the forecast for model {model_id} has no "
+            f"row for {inputs.today}; today is not locked yet."
+        )
+    return today is not None
 
 
 def _is_stale(latest: StoredHeatingModel | None, now: datetime) -> bool:
@@ -242,11 +248,15 @@ class HeatingModelJob:
     def __init__(self, mariadb: MariaDBClient) -> None:
         self._mariadb = mariadb
 
-    def refresh(self, now: datetime | None = None) -> None:
+    def refresh(self, now: datetime | None = None) -> bool:
         """Refit when the latest fit is REFIT_AFTER_DAYS or more local days old,
         or when no usable model exists yet, then rewrite the forecast with the
         newest usable model. A refit that comes out unusable is recorded, and
-        that run uses the previous usable model."""
+        that run uses the previous usable model.
+
+        False when the forecast has no row for today, so today is not locked
+        and a later run that day may lock it once the weather forecast arrives;
+        True otherwise, including when a retry today could not help."""
         if now is None:
             now = datetime.now(UTC)
         inputs = _load_inputs(self._mariadb, local_day.to_local_date(now))
@@ -256,7 +266,7 @@ class HeatingModelJob:
                 "is emptied and nothing else written."
             )
             self._mariadb.clear_heating_forecast_days()
-            return
+            return True
         usable = self._mariadb.read_latest_usable_heating_model()
         latest = self._mariadb.read_latest_heating_model()
         refit = usable is None or _is_stale(latest, now)
@@ -264,12 +274,15 @@ class HeatingModelJob:
         stored = refitted or usable
         if stored is None:
             logger.info("Heating model refresh: no usable model yet; nothing written.")
-            return
-        if _write_forecast(self._mariadb, inputs, stored, now):
-            logger.info(
-                f"Heating model refresh: {'refitted' if refitted else 'kept'} "
-                f"model {stored.id}."
-            )
+            return True
+        locked_today = _write_forecast(self._mariadb, inputs, stored, now)
+        if locked_today is None:
+            return True
+        logger.info(
+            f"Heating model refresh: {'refitted' if refitted else 'kept'} "
+            f"model {stored.id}."
+        )
+        return locked_today
 
     def _refit(self, inputs: _RunInputs, now: datetime) -> StoredHeatingModel | None:
         fit = heating_model.fit_heating_model(

@@ -680,7 +680,7 @@ WHERE fuel_price_pence_per_litre IS NOT NULL
 ORDER BY recorded_at DESC LIMIT 1;
 ```
 
-Query B gives the dial's ends; a `configFromQuery` transformation maps `dial_min` to the gauge's min and `dial_max` to its max. The `COALESCE` fallback keeps the dial at 100 to 200 when the table has no price in the window.
+Query B gives the dial's ends; a "Config from query results" transformation (`configFromData`) maps `dial_min` to the gauge's min and `dial_max` to its max. The `COALESCE` fallback keeps the dial at 100 to 200 when the table has no price in the window.
 
 ```sql
 SELECT COALESCE(MIN(fuel_price_pence_per_litre), 100) AS dial_min,

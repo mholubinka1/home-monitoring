@@ -305,7 +305,7 @@
       "type": "gauge",
       "transformations": [
         {
-          "id": "configFromQuery",
+          "id": "configFromData",
           "options": {
             "configRefId": "B",
             "applyTo": {

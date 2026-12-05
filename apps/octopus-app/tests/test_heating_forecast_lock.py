@@ -144,16 +144,37 @@ def test_a_first_run_with_no_forecast_leaves_the_day_for_a_later_run_to_lock(
     # Given the day's first run finds no weather forecast, so writes none
     seed_planted_history(mariadb_client, last_day=LAST_GAS_DAY, days=HISTORY_DAYS)
     job = HeatingModelJob(mariadb_client)
-    job.refresh(now=NOW)
+    assert job.refresh(now=NOW) is False  # so the Tick keeps the job due
     assert mariadb_client.read_heating_forecast_locks() == []
 
     # When the forecast arrives and a later run that day succeeds
     seed_forecast_means(mariadb_client, {TODAY: 6.0})
     later = NOW + timedelta(hours=2)
-    job.refresh(now=later)
+    assert job.refresh(now=later) is True
 
     # Then that later run locks today's prediction
     [(_, forecast)] = mariadb_client.read_heating_forecast_days()
     assert mariadb_client.read_heating_forecast_locks() == [
         (_model_id(mariadb_client), forecast, later.replace(tzinfo=None))
     ]
+
+
+def test_a_forecast_without_a_row_for_today_reports_today_unlocked(
+    mariadb_client: MariaDBClient,
+) -> None:
+    # Given no outdoor mean for yesterday, so today's row cannot be projected
+    # although tomorrow's can
+    seed_planted_history(
+        mariadb_client, last_day=LAST_GAS_DAY - timedelta(days=1), days=HISTORY_DAYS
+    )
+    seed_forecast_means(mariadb_client, {TODAY: 6.0, TODAY + timedelta(days=1): 7.0})
+
+    # When the day's first run succeeds
+    locked = HeatingModelJob(mariadb_client).refresh(now=NOW)
+
+    # Then it reports today unlocked, so the Tick keeps the job due
+    assert [row.date for _, row in mariadb_client.read_heating_forecast_days()] == [
+        TODAY + timedelta(days=1)
+    ]
+    assert locked is False
+    assert mariadb_client.read_heating_forecast_locks() == []

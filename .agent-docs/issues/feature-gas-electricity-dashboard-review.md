@@ -18,6 +18,7 @@ octopus-app's heating model job keeps each Local Day's expected gas as the first
 - [x] Given today's prediction is already locked, when a later run that day forecasts a different amount, then the locked row is unchanged and the rolling forecast holds the new amount.
 - [x] Given yesterday's prediction is locked, when the first run of the next day succeeds, then that day is locked too and yesterday's row is kept.
 - [x] Given the first run of the day writes no forecast, when a later run that day succeeds, then that later run locks today's prediction.
+- [x] Given the 04:00 run finds no weather forecast for today, when the Tick runs it, then no job_run row is written and the next Tick runs it again.
 
 ---
 

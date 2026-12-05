@@ -31,7 +31,7 @@ def _overrides(panel: dict[str, Any]) -> dict[str, dict[str, Any]]:
 def test_the_gauge_dial_runs_from_the_3_month_low_to_the_3_month_high() -> None:
     gauge = _panel(GAUGE_ID)
     targets = {t["refId"]: t["rawSql"] for t in gauge["targets"]}
-    [config] = [t for t in gauge["transformations"] if t["id"] == "configFromQuery"]
+    [config] = [t for t in gauge["transformations"] if t["id"] == "configFromData"]
 
     # A second query gives the range; Grafana applies it as the dial's ends
     range_sql = targets["B"]
