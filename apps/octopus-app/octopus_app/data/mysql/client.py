@@ -526,6 +526,32 @@ class MariaDBClient(MariaDBClientBase):  # pylint: disable=too-many-public-metho
                 for row in session.query(hf).order_by(hf.date).all()
             ]
 
+    def lock_heating_forecast_day(
+        self, model_id: int, row: HeatingForecastRecord, locked_at: datetime
+    ) -> None:
+        """Keeps the day's first locked prediction: a date already locked is left."""
+        hl = model.heating_forecast_lock
+        stamp = locked_at.astimezone(UTC).replace(tzinfo=None)
+        try:
+            with self.session_write_scope() as session:
+                if session.query(hl).filter(hl.date == row.date).first() is None:
+                    session.add(
+                        hl(model_id=model_id, locked_at=stamp, **_values_of(row))
+                    )
+        except Exception as e:
+            logger.error(f"Failed to lock heating forecast day {row.date}: {e}")
+            raise MariaDBError(e) from e
+
+    def read_heating_forecast_locks(
+        self,
+    ) -> list[tuple[int, HeatingForecastRecord, datetime]]:
+        hl = model.heating_forecast_lock
+        with self.session_read_scope() as session:
+            return [
+                (row.model_id, _record_of(HeatingForecastRecord, row), row.locked_at)
+                for row in session.query(hl).order_by(hl.date).all()
+            ]
+
     def read_current_product_rate(
         self, product_code: str, region: str, as_of: datetime
     ) -> Rate | None:

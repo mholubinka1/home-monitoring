@@ -220,6 +220,9 @@ def _write_forecast(
             f"{model_id}; the forecast table is emptied."
         )
     mariadb.replace_heating_forecast_days(model_id, forecast, now)
+    for row in forecast:
+        if row.date == inputs.today:
+            mariadb.lock_heating_forecast_day(model_id, row, now)
     return True
 
 
