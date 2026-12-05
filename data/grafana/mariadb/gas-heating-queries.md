@@ -67,6 +67,21 @@ comfort_day               (octopus) date (London day, key), comfort_temp (C at t
 
 ---
 
+## Measured on a throwaway copy (2026-12-05)
+
+The queries changed by the dashboard review were run on a throwaway `mariadb:latest` copy of the Pi's database (`--memory 512m`, the live `memory.cnf`, restarted before each query), never on the live database, with each panel's own time range. `heating_forecast_lock` did not exist on the Pi yet, so it held 14 sample days. The idle server sat at about 84 MiB.
+
+| Query | Rows | Peak memory | Result |
+| --- | --- | --- | --- |
+| Daily Gas A, B, C (actual gas, cost, observed outdoor mean) | 11, 11, 13 | 85 MiB | last complete gas day 2 December |
+| Daily Gas D (expected kWh) | 20 | 84 MiB | 14 locked days, then 6 forecast days, all at 12:00 local |
+| Daily Gas E (expected pounds) | 20 | 84 MiB | as D, priced |
+| Daily Gas F (outdoor forecast) | 7 | 84 MiB | today and the next 6 days |
+| Minutes Below Comfort (30 days) | 29 | 84 MiB | 6 November to today |
+| Daily Outdoor Temperature Band A (365 days) | 364 | 89 MiB | the slowest, 0.8 s |
+| Daily Outdoor Temperature Band B, C | 1, 1 | 84 MiB | only today's forecast falls inside the panel's window |
+| Daily Cost: Schedules vs Actual | 29 | 86 MiB | 3 December solid Actual, 4 December dashed estimate |
+
 ## Retired tables
 
 `heating_hour` and `room_forecast_hour` are no longer written or read by octopus-app or by any panel; they were replaced by `heating_interval` and `room_forecast_interval`. Schema Sync never drops a table, so after the dashboard review has passed, drop them by hand on the octopus database:

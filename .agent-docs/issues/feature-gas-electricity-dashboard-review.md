@@ -97,6 +97,6 @@ Every changed panel query runs read-only on a throwaway copy of the database on 
 
 ### Acceptance criteria
 
-- [ ] Given a throwaway copy of the database on the Pi, when every changed panel query runs against it, then each returns the expected rows within the memory cap, and the results are recorded in the queries documents.
+- [x] Given a throwaway copy of the database on the Pi, when every changed panel query runs against it, then each returns the expected rows within the memory cap, and the results are recorded in the queries documents.
 
 ---

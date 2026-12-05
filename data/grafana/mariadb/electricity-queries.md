@@ -719,6 +719,17 @@ WHERE recorded_at >= UTC_TIMESTAMP() - INTERVAL 3 MONTH
 ORDER BY time;
 ```
 
+### Measured on a throwaway copy (2026-12-05)
+
+Both petrol panels' queries were run on a throwaway `mariadb:latest` copy of the Pi's database (`--memory 512m`, the live `memory.cnf`, restarted before each query), never on the live database. The idle server sat at about 84 MiB.
+
+| Query | Rows | Peak memory | Result |
+| --- | --- | --- | --- |
+| Local Petrol Price A (latest price) | 1 | 84 MiB | the needle |
+| Local Petrol Price B (dial range) | 1 | 85 MiB | 154.6 to 171.6 p/L |
+| Petrol Price chart A | 1,200 | 84 MiB | 45 days of readings |
+| Petrol Price chart B (3-month low and high) | 2 | 84 MiB | one point at each end of the window |
+
 ---
 
 ## Panels documented in earlier drafts that are no longer on the dashboard
