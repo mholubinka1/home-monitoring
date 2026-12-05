@@ -1,3 +1,5 @@
+> Work complete — PR ready to merge.
+
 # Issues: feature-gas-electricity-dashboard-review
 
 ## Keep each day's Locked Gas Prediction
