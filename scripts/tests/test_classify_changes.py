@@ -14,6 +14,13 @@ SCRIPT = (
 )
 
 
+def _without_outer_git() -> dict[str, str]:
+    """The environment minus git's GIT_* variables: a commit hook sets them, and
+    in a worktree GIT_INDEX_FILE is absolute, so a test repository's git
+    commands would otherwise read and write the outer repository's index."""
+    return {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+
+
 class _Repo:
     """A repo whose `main` (also published as `origin/main`) holds one file of each kind."""
 
@@ -40,7 +47,7 @@ class _Repo:
         return subprocess.run(
             ["git", *args],
             cwd=self.root,
-            env={**os.environ, **identity},
+            env={**_without_outer_git(), **identity},
             capture_output=True,
             text=True,
             check=True,
@@ -70,7 +77,7 @@ class _Repo:
             ["bash", str(SCRIPT)],
             cwd=self.root,
             env={
-                **os.environ,
+                **_without_outer_git(),
                 "GITHUB_REF_NAME": ref_name,
                 "GITHUB_OUTPUT": str(output),
                 "PUSH_BEFORE": before,
