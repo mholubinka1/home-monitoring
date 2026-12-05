@@ -55,10 +55,10 @@ The electricity dashboard's Local Petrol Price gauge takes its dial ends from th
 
 ### Acceptance criteria
 
-- [ ] Given the Local Petrol Price gauge, when it loads, then its Min and Max come from the 3-month lowest and highest price, falling back to 100 and 200 when none exist.
-- [ ] Given the petrol price chart, then it draws the 3-month low and high as two dashed flat lines in the petrol colour on the p/L axis.
-- [ ] Given the electricity dashboard file, then it carries the Pi's top-row layout and the 'Current Tariff Prices: Today/Tomorrow/Future' title.
-- [ ] Given the electricity queries document, then it carries the two changed queries.
+- [x] Given the Local Petrol Price gauge, when it loads, then its Min and Max come from the 3-month lowest and highest price, falling back to 100 and 200 when none exist.
+- [x] Given the petrol price chart, then it draws the 3-month low and high as two dashed flat lines in the petrol colour on the p/L axis.
+- [x] Given the electricity dashboard file, then it carries the Pi's top-row layout and the 'Current Tariff Prices: Today/Tomorrow/Future' title.
+- [x] Given the electricity queries document, then it carries the two changed queries.
 
 ---
 

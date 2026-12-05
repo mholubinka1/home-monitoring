@@ -71,8 +71,9 @@ def test_fuel_gauge_and_chart_read_the_fuel_price_threshold() -> None:
     steps = defaults["thresholds"]["steps"]
     assert [s["value"] for s in steps] == [None, 120, 140, 160]
     assert chart["timeFrom"] == "45d"
+    chart_sql = " ".join(t["rawSql"] for t in chart["targets"])
     for override in chart["fieldConfig"]["overrides"]:
-        assert override["matcher"]["options"] in chart["targets"][0]["rawSql"]
+        assert override["matcher"]["options"] in chart_sql
     for panel in (gauge, chart):
         assert all(FUEL_TABLE in t["rawSql"] for t in panel["targets"])
 
