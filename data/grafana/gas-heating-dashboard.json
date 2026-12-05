@@ -454,7 +454,7 @@
         "type": "mysql",
         "uid": "${DS_MYSQL}"
       },
-      "description": "Daily gas as bars, in kWh or pounds (the Daily gas unit switch at the top). Pounds are split into the unit cost (kWh x the unit rate) and the standing charge. Days without a complete gas figure are gaps, never zeros. The lighter bars are the heating model's estimated gas for today and the next days (none when there is no usable model); in pounds they use the unit rate and standing charge in force on the day, so a rate change inside the week is not foreseen. The line is the daily mean outdoor temperature for complete London days (right axis).",
+      "description": "Daily gas as bars, in kWh or pounds (the Daily gas unit switch at the top). Pounds are split into the unit cost (kWh x the unit rate) and the standing charge. Days without a complete gas figure are gaps, never zeros. The lighter predicted bars sit in the second half of each day beside the actual bar. Past days show the Locked Gas Prediction (the day's 04:00 prediction), kept from the deploy on; today and the next days show the heating model's current estimate (none when there is no usable model); in pounds they use the unit rate and standing charge in force on the day, so a rate change inside the week is not foreseen. A day whose gas hasn't arrived shows the predicted bar alone. The solid green line is the daily mean outdoor temperature for complete London days (right axis); the dashed green line is the outdoor mean forecast for the next 7 days.",
       "fieldConfig": {
         "defaults": {
           "color": {
@@ -725,6 +725,59 @@
                 "value": 30
               }
             ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "outdoor_forecast"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "green",
+                  "mode": "fixed"
+                }
+              },
+              {
+                "id": "custom.lineStyle",
+                "value": {
+                  "dash": [
+                    10,
+                    10
+                  ],
+                  "fill": "dash"
+                }
+              },
+              {
+                "id": "custom.spanNulls",
+                "value": true
+              },
+              {
+                "id": "unit",
+                "value": "celsius"
+              },
+              {
+                "id": "custom.drawStyle",
+                "value": "line"
+              },
+              {
+                "id": "custom.axisPlacement",
+                "value": "right"
+              },
+              {
+                "id": "custom.fillOpacity",
+                "value": 0
+              },
+              {
+                "id": "custom.lineWidth",
+                "value": 2
+              },
+              {
+                "id": "displayName",
+                "value": "outdoor forecast"
+              }
+            ]
           }
         ]
       },
@@ -845,7 +898,7 @@
           "editorMode": "code",
           "format": "table",
           "rawQuery": true,
-          "rawSql": "SELECT time, expected_kwh\nFROM (\n  SELECT\n    CONVERT_TZ(CAST(f.date AS DATETIME), '${timezone}', 'UTC') AS time,\n    ROUND(f.expected_gas, 3) AS expected_kwh\n  FROM heating_forecast_day f\n  WHERE ${gas_unit:sqlstring} = 'kWh'\n    AND f.model_id = (SELECT m.id FROM heating_model m WHERE m.usable = 1 ORDER BY m.fitted_at DESC, m.id DESC LIMIT 1)\n    AND f.date >= DATE(CONVERT_TZ(UTC_TIMESTAMP(), 'UTC', '${timezone}'))\n) d\nWHERE $__timeFilter(time)\nORDER BY time;",
+          "rawSql": "SELECT time, expected_kwh\nFROM (\n  SELECT\n    CONVERT_TZ(CAST(l.date AS DATETIME) + INTERVAL 12 HOUR, '${timezone}', 'UTC') AS time,\n    ROUND(l.expected_gas, 3) AS expected_kwh\n  FROM heating_forecast_lock l\n  WHERE ${gas_unit:sqlstring} = 'kWh'\n    AND l.date < DATE(CONVERT_TZ(UTC_TIMESTAMP(), 'UTC', '${timezone}'))\n  UNION ALL\n  SELECT\n    CONVERT_TZ(CAST(f.date AS DATETIME) + INTERVAL 12 HOUR, '${timezone}', 'UTC') AS time,\n    ROUND(f.expected_gas, 3) AS expected_kwh\n  FROM heating_forecast_day f\n  WHERE ${gas_unit:sqlstring} = 'kWh'\n    AND f.model_id = (SELECT m.id FROM heating_model m WHERE m.usable = 1 ORDER BY m.fitted_at DESC, m.id DESC LIMIT 1)\n    AND f.date >= DATE(CONVERT_TZ(UTC_TIMESTAMP(), 'UTC', '${timezone}'))\n) d\nWHERE $__timeFilter(time)\nORDER BY time;",
           "refId": "D",
           "sql": {
             "columns": [
@@ -874,8 +927,37 @@
           "editorMode": "code",
           "format": "table",
           "rawQuery": true,
-          "rawSql": "SELECT time, expected_unit_cost_gbp, expected_standing_charge_gbp\nFROM (\n  SELECT\n    CONVERT_TZ(CAST(f.date AS DATETIME), '${timezone}', 'UTC') AS time,\n    ROUND(f.expected_gas * pr.unit_rate / 100, 4) AS expected_unit_cost_gbp,\n    ROUND(pr.standing_charge / 100, 4) AS expected_standing_charge_gbp\n  FROM heating_forecast_day f\n  JOIN agreement a\n    ON a.energy = 'G'\n   AND CONVERT_TZ(CAST(f.date AS DATETIME), '${timezone}', 'UTC') >= a.valid_from\n   AND CONVERT_TZ(CAST(f.date AS DATETIME), '${timezone}', 'UTC') < COALESCE(a.valid_to, '9999-12-31 23:59:59')\n  JOIN product_rate pr\n    ON pr.id = (\n      SELECT pr2.id FROM product_rate pr2\n      WHERE pr2.product_code = a.product_code\n        AND pr2.region = ${region:sqlstring}\n        AND pr2.valid_from <= CONVERT_TZ(CAST(f.date AS DATETIME), '${timezone}', 'UTC')\n      ORDER BY pr2.valid_from DESC\n      LIMIT 1\n    )\n  WHERE ${gas_unit:sqlstring} = 'pounds'\n    AND f.model_id = (SELECT m.id FROM heating_model m WHERE m.usable = 1 ORDER BY m.fitted_at DESC, m.id DESC LIMIT 1)\n    AND f.date >= DATE(CONVERT_TZ(UTC_TIMESTAMP(), 'UTC', '${timezone}'))\n) d\nWHERE $__timeFilter(time)\nORDER BY time;",
+          "rawSql": "SELECT time, expected_unit_cost_gbp, expected_standing_charge_gbp\nFROM (\n  SELECT\n    CONVERT_TZ(CAST(l.date AS DATETIME) + INTERVAL 12 HOUR, '${timezone}', 'UTC') AS time,\n    ROUND(l.expected_gas * pr.unit_rate / 100, 4) AS expected_unit_cost_gbp,\n    ROUND(pr.standing_charge / 100, 4) AS expected_standing_charge_gbp\n  FROM heating_forecast_lock l\n  JOIN agreement a\n    ON a.energy = 'G'\n   AND CONVERT_TZ(CAST(l.date AS DATETIME), '${timezone}', 'UTC') >= a.valid_from\n   AND CONVERT_TZ(CAST(l.date AS DATETIME), '${timezone}', 'UTC') < COALESCE(a.valid_to, '9999-12-31 23:59:59')\n  JOIN product_rate pr\n    ON pr.id = (\n      SELECT pr2.id FROM product_rate pr2\n      WHERE pr2.product_code = a.product_code\n        AND pr2.region = ${region:sqlstring}\n        AND pr2.valid_from <= CONVERT_TZ(CAST(l.date AS DATETIME), '${timezone}', 'UTC')\n      ORDER BY pr2.valid_from DESC\n      LIMIT 1\n    )\n  WHERE ${gas_unit:sqlstring} = 'pounds'\n    AND l.date < DATE(CONVERT_TZ(UTC_TIMESTAMP(), 'UTC', '${timezone}'))\n  UNION ALL\n  SELECT\n    CONVERT_TZ(CAST(f.date AS DATETIME) + INTERVAL 12 HOUR, '${timezone}', 'UTC') AS time,\n    ROUND(f.expected_gas * pr.unit_rate / 100, 4) AS expected_unit_cost_gbp,\n    ROUND(pr.standing_charge / 100, 4) AS expected_standing_charge_gbp\n  FROM heating_forecast_day f\n  JOIN agreement a\n    ON a.energy = 'G'\n   AND CONVERT_TZ(CAST(f.date AS DATETIME), '${timezone}', 'UTC') >= a.valid_from\n   AND CONVERT_TZ(CAST(f.date AS DATETIME), '${timezone}', 'UTC') < COALESCE(a.valid_to, '9999-12-31 23:59:59')\n  JOIN product_rate pr\n    ON pr.id = (\n      SELECT pr2.id FROM product_rate pr2\n      WHERE pr2.product_code = a.product_code\n        AND pr2.region = ${region:sqlstring}\n        AND pr2.valid_from <= CONVERT_TZ(CAST(f.date AS DATETIME), '${timezone}', 'UTC')\n      ORDER BY pr2.valid_from DESC\n      LIMIT 1\n    )\n  WHERE ${gas_unit:sqlstring} = 'pounds'\n    AND f.model_id = (SELECT m.id FROM heating_model m WHERE m.usable = 1 ORDER BY m.fitted_at DESC, m.id DESC LIMIT 1)\n    AND f.date >= DATE(CONVERT_TZ(UTC_TIMESTAMP(), 'UTC', '${timezone}'))\n) d\nWHERE $__timeFilter(time)\nORDER BY time;",
           "refId": "E",
+          "sql": {
+            "columns": [
+              {
+                "parameters": [],
+                "type": "function"
+              }
+            ],
+            "groupBy": [
+              {
+                "property": {
+                  "type": "string"
+                },
+                "type": "groupBy"
+              }
+            ],
+            "limit": 50
+          }
+        },
+        {
+          "dataset": "home_monitoring",
+          "datasource": {
+            "type": "mysql",
+            "uid": "${DS_MYSQL}"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT time, outdoor_forecast\nFROM (\n  SELECT\n    CONVERT_TZ(CAST(f.target_date AS DATETIME), '${timezone}', 'UTC') AS time,\n    ROUND(f.mean_temp, 1) AS outdoor_forecast\n  FROM weather_forecast f\n  WHERE f.mean_temp IS NOT NULL\n    AND f.target_date >= DATE(CONVERT_TZ(UTC_TIMESTAMP(), 'UTC', '${timezone}'))\n    AND f.target_date < DATE(CONVERT_TZ(UTC_TIMESTAMP(), 'UTC', '${timezone}')) + INTERVAL 7 DAY\n    AND f.id = (SELECT f2.id FROM weather_forecast f2 WHERE f2.target_date = f.target_date AND f2.mean_temp IS NOT NULL ORDER BY f2.fetched_at DESC, f2.id DESC LIMIT 1)\n) d\nWHERE $__timeFilter(time)\nORDER BY time;",
+          "refId": "F",
           "sql": {
             "columns": [
               {

@@ -418,19 +418,13 @@ def test_a_forecast_day_is_hidden_once_an_outdoor_reading_covers_it() -> None:
     assert "MAX(f2.id)" not in sql
 
 
-def test_the_daily_gas_panel_no_longer_carries_the_forecast() -> None:
-    panel = _panel("Daily Gas and Outdoor Temperature (${gas_unit})")
-
-    assert "weather_forecast" not in " ".join(t["rawSql"] for t in panel["targets"])
-    assert "forecast_mean" not in json.dumps(panel)
-    assert "forecast" not in panel["description"].lower()
-
-
 LATEST_USABLE_MODEL = "SELECT m.id FROM heating_model m WHERE m.usable = 1 ORDER BY m.fitted_at DESC, m.id DESC LIMIT 1"
 
 
-def _rate_lookup(sql: str) -> str:
-    start = sql.index("JOIN agreement a")
+def _rate_lookup(sql: str, occurrence: int = 0) -> str:
+    start = -1
+    for _ in range(occurrence + 1):
+        start = sql.index("JOIN agreement a", start + 1)
     return sql[start : sql.index("WHERE ${gas_unit:sqlstring}", start)]
 
 
@@ -459,9 +453,13 @@ def test_expected_gas_bars_come_from_the_forecast_days_of_the_latest_usable_mode
     assert "f.expected_gas * pr.unit_rate / 100" in pounds
     assert "AS expected_unit_cost_gbp" in pounds
     assert "AS expected_standing_charge_gbp" in pounds
-    # Expected pounds are priced exactly as the actual ones are (query B).
-    actual = _query("Daily Gas and Outdoor Temperature (${gas_unit})", "B")
-    assert _rate_lookup(pounds) == _rate_lookup(actual).replace("s.date", "f.date")
+    # Expected pounds, locked or forecast, are priced exactly as the actual ones
+    # are (query B).
+    actual = _rate_lookup(
+        _query("Daily Gas and Outdoor Temperature (${gas_unit})", "B")
+    )
+    assert _rate_lookup(pounds, 0) == actual.replace("s.date", "l.date")
+    assert _rate_lookup(pounds, 1) == actual.replace("s.date", "f.date")
 
 
 def test_expected_gas_bars_are_lighter_and_labelled_expected() -> None:

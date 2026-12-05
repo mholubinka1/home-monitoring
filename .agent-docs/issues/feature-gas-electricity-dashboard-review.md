@@ -35,9 +35,9 @@ The gas dashboard's Daily Gas panel draws each day's predicted gas (kWh or pound
 
 ### Acceptance criteria
 
-- [ ] Given the Daily Gas panel, when it is read in kWh or pounds, then the predicted series takes days before today from `heating_forecast_lock` and today on from `heating_forecast_day`, at local midnight plus 12 hours.
-- [ ] Given the Daily Gas panel, then an outdoor forecast series draws the latest daily forecast mean from today for 7 days, dashed green on the right axis.
-- [ ] Given the gas queries document, then it carries Daily Gas's changed queries and lists `heating_forecast_lock` in its schema.
+- [x] Given the Daily Gas panel, when it is read in kWh or pounds, then the predicted series takes days before today from `heating_forecast_lock` and today on from `heating_forecast_day`, at local midnight plus 12 hours.
+- [x] Given the Daily Gas panel, then an outdoor forecast series draws the latest daily forecast mean from today for 7 days, dashed green on the right axis.
+- [x] Given the gas queries document, then it carries Daily Gas's changed queries and lists `heating_forecast_lock` in its schema.
 
 ---
 

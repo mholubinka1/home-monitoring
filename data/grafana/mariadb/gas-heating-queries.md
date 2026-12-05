@@ -43,6 +43,7 @@ cost_forecast             (octopus) billing_period_start/end, actual_cost_to_dat
 heating_model             (octopus) id, fitted_at, usable, threshold, slope, weight,
                                     r_squared, baseload, ...
 heating_forecast_day      (octopus) date, model_id, forecast_mean, effective_temp, expected_gas, computed_at
+heating_forecast_lock     (octopus) date (PK), model_id, forecast_mean, effective_temp, expected_gas, locked_at
 heating_interval          (octopus) starts_at (UTC, key), ends_at, poll_count, on_minutes, early_on_minutes,
                                     measured_kwh, heating_kwh, source ('measured' or 'estimated'), unit_rate (p/kWh),
                                     cost_gbp, estimated_heating_kwh (the Heating Estimate, kept once measured),
@@ -375,13 +376,20 @@ ORDER BY time;
 - **Pounds (B):** 14 October is unit cost 1.1548 (13.45352 kWh x 8.58396p) plus standing charge 0.2924, 1.4472 together; the same day rebuilt from the raw half-hour readings with the cost forecast's own formula (sum of kWh x unit rate, plus the standing charge) is 1.4473. Pounds only exist from 1 July 2026: the Pi holds gas rates from 30 June 2026 only, so earlier days have no rate and draw as gaps in the pounds view.
 - **Outdoor (C):** 3 October 15.7 C, 4 October 16.2 C, ... 15 October 17.2 C, and none for the current day (not complete yet).
 
-Queries D and E, the expected gas bars (lighter bars for today and the next days, from `heating_forecast_day`; D when the unit is kWh, E when it is pounds, like A and B). Only the forecast rows computed from the **latest usable** heating model are used (the cost forecast makes the same choice, so a refit that fails never leaves the bars on a stale model), and only from today's London date on, so a stalled model job cannot draw expected bars over days that have passed. With no usable model there are no expected bars. In pounds the expected kWh is priced with the rate and standing charge in force at the day's London midnight, the same lookup as query B, so a rate change inside the week is not foreseen, and a forecast day with no agreement or rate row has no pounds bar (a gap, not a zero). The bars are labelled `estimated` because they are a projection. The forecast outdoor temperature that used to sit beside them on this panel now lives on the temperatures panel. The bars stack the same way as the actual ones and are drawn with a lower fill opacity and an `expected` label.
+Queries D and E, the expected gas bars, drawn in the second half of each day (12:00 London) beside the actual bar. Past days come from `heating_forecast_lock`, the Locked Gas Prediction (the day's 04:00 prediction, kept from the deploy on; no model filter, since the lock already names its model), so a day whose gas has not arrived shows the predicted bar alone; today and the next days come from `heating_forecast_day` as before. Query F is the outdoor forecast: the latest `weather_forecast` mean for each of the next 7 London days, drawn as a dashed green line at local midnight like the observed mean. (The rest of this paragraph describes the `heating_forecast_day` branch; lighter bars for today and the next days, from `heating_forecast_day`; D when the unit is kWh, E when it is pounds, like A and B). Only the forecast rows computed from the **latest usable** heating model are used (the cost forecast makes the same choice, so a refit that fails never leaves the bars on a stale model), and only from today's London date on, so a stalled model job cannot draw expected bars over days that have passed. With no usable model there are no expected bars. In pounds the expected kWh is priced with the rate and standing charge in force at the day's London midnight, the same lookup as query B, so a rate change inside the week is not foreseen, and a forecast day with no agreement or rate row has no pounds bar (a gap, not a zero). The bars are labelled `estimated` because they are a projection. The forecast outdoor temperature that used to sit beside them on this panel now lives on the temperatures panel. The bars stack the same way as the actual ones and are drawn with a lower fill opacity and an `expected` label.
 
 ```sql
 SELECT time, expected_kwh
 FROM (
   SELECT
-    CONVERT_TZ(CAST(f.date AS DATETIME), '${timezone}', 'UTC') AS time,
+    CONVERT_TZ(CAST(l.date AS DATETIME) + INTERVAL 12 HOUR, '${timezone}', 'UTC') AS time,
+    ROUND(l.expected_gas, 3) AS expected_kwh
+  FROM heating_forecast_lock l
+  WHERE ${gas_unit:sqlstring} = 'kWh'
+    AND l.date < DATE(CONVERT_TZ(UTC_TIMESTAMP(), 'UTC', '${timezone}'))
+  UNION ALL
+  SELECT
+    CONVERT_TZ(CAST(f.date AS DATETIME) + INTERVAL 12 HOUR, '${timezone}', 'UTC') AS time,
     ROUND(f.expected_gas, 3) AS expected_kwh
   FROM heating_forecast_day f
   WHERE ${gas_unit:sqlstring} = 'kWh'
@@ -396,7 +404,28 @@ ORDER BY time;
 SELECT time, expected_unit_cost_gbp, expected_standing_charge_gbp
 FROM (
   SELECT
-    CONVERT_TZ(CAST(f.date AS DATETIME), '${timezone}', 'UTC') AS time,
+    CONVERT_TZ(CAST(l.date AS DATETIME) + INTERVAL 12 HOUR, '${timezone}', 'UTC') AS time,
+    ROUND(l.expected_gas * pr.unit_rate / 100, 4) AS expected_unit_cost_gbp,
+    ROUND(pr.standing_charge / 100, 4) AS expected_standing_charge_gbp
+  FROM heating_forecast_lock l
+  JOIN agreement a
+    ON a.energy = 'G'
+   AND CONVERT_TZ(CAST(l.date AS DATETIME), '${timezone}', 'UTC') >= a.valid_from
+   AND CONVERT_TZ(CAST(l.date AS DATETIME), '${timezone}', 'UTC') < COALESCE(a.valid_to, '9999-12-31 23:59:59')
+  JOIN product_rate pr
+    ON pr.id = (
+      SELECT pr2.id FROM product_rate pr2
+      WHERE pr2.product_code = a.product_code
+        AND pr2.region = ${region:sqlstring}
+        AND pr2.valid_from <= CONVERT_TZ(CAST(l.date AS DATETIME), '${timezone}', 'UTC')
+      ORDER BY pr2.valid_from DESC
+      LIMIT 1
+    )
+  WHERE ${gas_unit:sqlstring} = 'pounds'
+    AND l.date < DATE(CONVERT_TZ(UTC_TIMESTAMP(), 'UTC', '${timezone}'))
+  UNION ALL
+  SELECT
+    CONVERT_TZ(CAST(f.date AS DATETIME) + INTERVAL 12 HOUR, '${timezone}', 'UTC') AS time,
     ROUND(f.expected_gas * pr.unit_rate / 100, 4) AS expected_unit_cost_gbp,
     ROUND(pr.standing_charge / 100, 4) AS expected_standing_charge_gbp
   FROM heating_forecast_day f
@@ -416,6 +445,24 @@ FROM (
   WHERE ${gas_unit:sqlstring} = 'pounds'
     AND f.model_id = (SELECT m.id FROM heating_model m WHERE m.usable = 1 ORDER BY m.fitted_at DESC, m.id DESC LIMIT 1)
     AND f.date >= DATE(CONVERT_TZ(UTC_TIMESTAMP(), 'UTC', '${timezone}'))
+) d
+WHERE $__timeFilter(time)
+ORDER BY time;
+```
+
+Query F, the outdoor forecast line:
+
+```sql
+SELECT time, outdoor_forecast
+FROM (
+  SELECT
+    CONVERT_TZ(CAST(f.target_date AS DATETIME), '${timezone}', 'UTC') AS time,
+    ROUND(f.mean_temp, 1) AS outdoor_forecast
+  FROM weather_forecast f
+  WHERE f.mean_temp IS NOT NULL
+    AND f.target_date >= DATE(CONVERT_TZ(UTC_TIMESTAMP(), 'UTC', '${timezone}'))
+    AND f.target_date < DATE(CONVERT_TZ(UTC_TIMESTAMP(), 'UTC', '${timezone}')) + INTERVAL 7 DAY
+    AND f.id = (SELECT f2.id FROM weather_forecast f2 WHERE f2.target_date = f.target_date AND f2.mean_temp IS NOT NULL ORDER BY f2.fetched_at DESC, f2.id DESC LIMIT 1)
 ) d
 WHERE $__timeFilter(time)
 ORDER BY time;
