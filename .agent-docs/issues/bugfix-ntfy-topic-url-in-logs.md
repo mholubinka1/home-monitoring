@@ -1,5 +1,7 @@
 # Issues: bugfix-ntfy-topic-url-in-logs
 
+> Work complete — PR ready to merge.
+
 ## A failed ntfy push raises an error without the topic URL
 
 **GitHub issue**: #906
