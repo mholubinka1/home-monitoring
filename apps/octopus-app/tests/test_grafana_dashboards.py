@@ -351,8 +351,9 @@ def test_the_band_shades_between_its_maximum_and_minimum_display_names() -> None
 
 
 def test_the_outdoor_complete_day_rule_is_the_same_in_every_copy() -> None:
-    # The daily gas panel's temperature line and the band both keep a London
-    # day only when every hour of it has a reading (23, 24 or 25).
+    # The daily gas panel's temperature line, its forecast's join point and the
+    # band each keep a London day only when every hour of it has a reading
+    # (23, 24 or 25).
     rule = (
         "HAVING COUNT(*) = TIMESTAMPDIFF(\n    HOUR,\n"
         "    CONVERT_TZ(CAST(day AS DATETIME), '${timezone}', 'UTC'),"
@@ -364,7 +365,7 @@ def test_the_outdoor_complete_day_rule_is_the_same_in_every_copy() -> None:
         if "weather_observation" in t["rawSql"] and "wx AS" in t["rawSql"]
     ]
 
-    assert len(copies) == 2
+    assert len(copies) == 3
     for sql in copies:
         assert rule in sql
         assert "ORDER BY l.observed_at DESC, l.id DESC LIMIT 1" in sql
@@ -384,7 +385,7 @@ def test_every_copy_of_a_shared_fragment_keeps_all_its_parts() -> None:
         assert "s.half_hour_count IS NULL" in sql  # days before the API's first day
 
     ranked = [q for q in queries if "ROW_NUMBER() OVER" in q]
-    assert len(ranked) == 3  # panel 1 outdoor, daily gas C, the band
+    assert len(ranked) == 4  # panel 1 outdoor, daily gas C and F, the band
     for sql in ranked:
         assert "ORDER BY (COALESCE(w.source, '') = 'open-meteo-archive'), w.id" in sql
 
