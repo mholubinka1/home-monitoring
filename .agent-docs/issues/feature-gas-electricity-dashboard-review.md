@@ -76,10 +76,10 @@ On the gas dashboard, Minutes Below Comfort shows the last 30 days and Daily Out
 
 ### Acceptance criteria
 
-- [ ] Given Minutes Below Comfort, then its panel time is the last 30 days.
-- [ ] Given Daily Outdoor Temperature Band, then its panel time is the last 365 days.
-- [ ] Given Daily Cost, when a day has any estimated half-hour, then its cost shows as a dashed 'Actual (estimated)', and when every half-hour is measured, then it shows as the solid Actual, never both.
-- [ ] Given the gas dashboard file, then its uid is `heating-monitoring` and its title 'pi-desktop: heating-monitoring'.
+- [x] Given Minutes Below Comfort, then its panel time is the last 30 days.
+- [x] Given Daily Outdoor Temperature Band, then its panel time is the last 365 days.
+- [x] Given Daily Cost, when a day has any estimated half-hour, then its cost shows as a dashed 'Actual (estimated)', and when every half-hour is measured, then it shows as the solid Actual, never both.
+- [x] Given the gas dashboard file, then its uid is `heating-monitoring` and its title 'pi-desktop: heating-monitoring'.
 
 ---
 

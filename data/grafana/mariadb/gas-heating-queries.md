@@ -1,6 +1,6 @@
 # Gas, Heating and Weather Dashboard Queries
 
-One SQL block per panel of the second dashboard, [`data/grafana/gas-heating-dashboard.json`](../gas-heating-dashboard.json) ("pi-desktop: gas-heating-monitoring", uid `gas-heating-monitoring`). It is separate from the electricity dashboard ([`electricity-dashboard.json`](../electricity-dashboard.json), documented in [`electricity-queries.md`](electricity-queries.md)), which this file does not change. Re-sync this file and the JSON together whenever the dashboard changes.
+One SQL block per panel of the second dashboard, [`data/grafana/gas-heating-dashboard.json`](../gas-heating-dashboard.json) ("pi-desktop: heating-monitoring", uid `heating-monitoring`). It is separate from the electricity dashboard ([`electricity-dashboard.json`](../electricity-dashboard.json), documented in [`electricity-queries.md`](electricity-queries.md)), which this file does not change. Re-sync this file and the JSON together whenever the dashboard changes.
 
 **House style.** Every panel is a chart, with three exceptions: the billing-period predictor (a bar gauge), the schedule table (a table, [feature-schedule-table-panel](../../../.agent-docs/specs/feature-schedule-table-panel.md)) and the presence state timeline. Gas, thermostat and weather panels all read the same shared database as the electricity dashboard.
 
@@ -446,7 +446,7 @@ ORDER BY time;
 
 ### Minutes Below Comfort (time series)
 
-Bars of minutes per London day in which the room was more than 0.5 C below the **Comfort Temperature** in force at each reading (below 16.5 at 17.0; the Comfort Temperature is half a degree higher from a Held Boost on, so the threshold moves with it) during a **Counted Hour** (a London clock hour in which the heating was on at least once in the 365 days before the day), leaving out the readings inside a **No One Is Home** **Presence Period** (days settled before presence was recorded keep every minute). octopus-app's hourly job works the figure out from the 2-minute thermostat readings and stores it in `comfort_day` ([ADR-0040](../../../.agent-docs/adr/0040-comfort-temperature-steps-half-a-degree-on-held-boosts-and-quiet-days.md)), so the panel reads one small row per day. Today's bar grows through the day; a finished day is settled once and never changes. A day with no comfort temperature (only possible for days settled before ADR-0040) or with no thermostat readings is a gap, not a zero. There are no settings: the old **Comfort target** and **Margin below target** text boxes are gone. Minutes assume the 2-minute poll interval hive-app uses (`HEATING_REFRESH_INTERVAL_SECONDS = 120`); if that changes, octopus-app's `POLL_MINUTES` and `MIN_POLLS_PER_INTERVAL` must change too.
+Bars of minutes per London day in which the room was more than 0.5 C below the **Comfort Temperature** in force at each reading (below 16.5 at 17.0; the Comfort Temperature is half a degree higher from a Held Boost on, so the threshold moves with it) during a **Counted Hour** (a London clock hour in which the heating was on at least once in the 365 days before the day), leaving out the readings inside a **No One Is Home** **Presence Period** (days settled before presence was recorded keep every minute). octopus-app's hourly job works the figure out from the 2-minute thermostat readings and stores it in `comfort_day` ([ADR-0040](../../../.agent-docs/adr/0040-comfort-temperature-steps-half-a-degree-on-held-boosts-and-quiet-days.md)), so the panel reads one small row per day. Today's bar grows through the day; a finished day is settled once and never changes. The panel has its own time of 30 days (`timeFrom` 30d, no shift), so it shows the last 30 days to now whatever the dashboard range. A day with no comfort temperature (only possible for days settled before ADR-0040) or with no thermostat readings is a gap, not a zero. There are no settings: the old **Comfort target** and **Margin below target** text boxes are gone. Minutes assume the 2-minute poll interval hive-app uses (`HEATING_REFRESH_INTERVAL_SECONDS = 120`); if that changes, octopus-app's `POLL_MINUTES` and `MIN_POLLS_PER_INTERVAL` must change too.
 
 ```sql
 SELECT time, minutes_below_comfort
@@ -465,7 +465,7 @@ ORDER BY time;
 
 ### Daily Outdoor Temperature Band (time series)
 
-Daily minimum and maximum outdoor temperature for complete London days, shaded between the minimum and maximum (the maximum fills down to the series displayed as "minimum"), plus the indoor average over waking hours ("indoor (waking hours)"): the mean of the thermostat's `current_temp` over polls whose London hour is at or after `${wake_up}` and before `${bedtime}`. A day gets an indoor value only when it has at least 80% of the polls expected in that window (one every 2 minutes, so `(bedtime - wake_up) * 30`). Both hours must be whole numbers 0-23 with bedtime after wake up; anything else gives no indoor line. The outdoor part uses the same hourly outdoor readings and complete-day rule as the daily gas panel's query C. Hive-app still records sunshine and solar radiation, but no panel draws them. The panel follows the dashboard time range (14 days by default), so widen the time picker to see the history, which starts where the weather backfill starts (24 July 2024; the first complete London day is 25 July). A missing day is a break in the lines. The dotted forecast minimum and maximum (queries B and C below) continue the lines from today onward.
+Daily minimum and maximum outdoor temperature for complete London days, shaded between the minimum and maximum (the maximum fills down to the series displayed as "minimum"), plus the indoor average over waking hours ("indoor (waking hours)"): the mean of the thermostat's `current_temp` over polls whose London hour is at or after `${wake_up}` and before `${bedtime}`. A day gets an indoor value only when it has at least 80% of the polls expected in that window (one every 2 minutes, so `(bedtime - wake_up) * 30`). Both hours must be whole numbers 0-23 with bedtime after wake up; anything else gives no indoor line. The outdoor part uses the same hourly outdoor readings and complete-day rule as the daily gas panel's query C. Hive-app still records sunshine and solar radiation, but no panel draws them. The panel has its own time of 365 days (`timeFrom` 365d, no shift), so it shows the last 365 days whatever the dashboard range (forecasts only where they fall inside that window); the history starts where the weather backfill starts (24 July 2024; the first complete London day is 25 July). A missing day is a break in the lines. The dotted forecast minimum and maximum (queries B and C below) continue the lines from today onward.
 
 ```sql
 WITH wx AS (
@@ -719,7 +719,7 @@ Not yet run against MariaDB: it is checked in the single end-of-plan dashboard r
 
 ### Daily Cost: Schedules vs Actual (time series)
 
-Three lines of daily gas cost of the heating, in pounds, for the last 30 London days and today. All three are heating only at the gas unit rate with no standing charge, so they are comparable and the gaps between them are about the schedule, not the bill. **Current Schedule (estimated)** and **Comfort Schedule (estimated)** are the sums of `room_forecast_interval.cost_gbp` for the `day_ahead` rows of the `current` and `plan` scenarios. These rows are the [Day-Ahead Forecast](../../../.agent-docs/context.md) calculated at each day's midnight from the room as it then was, under the Hive schedule as programmed (an Away Override or OFF in force is ignored) and under the Comfort Plan ([ADR-0044](../../../.agent-docs/adr/0044-the-day-ahead-forecast-is-calculated-at-midnight-under-the-programmed-schedule.md)). If no midnight calculation succeeds by 01:00, the last forecast made before midnight stands in, if one exists. The panel never reads the `live` rows, which are replaced every hour. Days up to 2 December 2026 follow the old rule: the forecast as the last evening run left it, which could carry an Away Override and show £0. **Actual** is the sum of `heating_interval.cost_gbp` over both sources (measured and estimated), so a day whose gas has not arrived yet is still drawn from the minutes on. Off half-hours are rows with a cost of zero and count towards the day's minutes.
+Daily gas cost lines (Actual draws as one of two series, see below) of the heating, in pounds, for the last 30 London days and today. All three are heating only at the gas unit rate with no standing charge, so they are comparable and the gaps between them are about the schedule, not the bill. **Current Schedule (estimated)** and **Comfort Schedule (estimated)** are the sums of `room_forecast_interval.cost_gbp` for the `day_ahead` rows of the `current` and `plan` scenarios. These rows are the [Day-Ahead Forecast](../../../.agent-docs/context.md) calculated at each day's midnight from the room as it then was, under the Hive schedule as programmed (an Away Override or OFF in force is ignored) and under the Comfort Plan ([ADR-0044](../../../.agent-docs/adr/0044-the-day-ahead-forecast-is-calculated-at-midnight-under-the-programmed-schedule.md)). If no midnight calculation succeeds by 01:00, the last forecast made before midnight stands in, if one exists. The panel never reads the `live` rows, which are replaced every hour. Days up to 2 December 2026 follow the old rule: the forecast as the last evening run left it, which could carry an Away Override and show £0. **Actual** is the sum of `heating_interval.cost_gbp` over both sources (measured and estimated), so a day whose gas has not arrived yet is still drawn from the minutes on. The query carries each half-hour's `source` and splits the actual day in two series: `actual_cost` (solid 'Actual') when every half-hour of the day is measured, `actual_estimated_cost` (dashed 'Actual (estimated)', same colour) when at least one half-hour is estimated. A day is one or the other, never both, so it turns from dashed to solid once all its gas is measured. Off half-hours are rows with a cost of zero and count towards the day's minutes.
 
 A line has a point for a London day only when the minutes covered by its priced rows (each row's `ends_at` less its `starts_at`) equal the minutes in that day (1,380, 1,440 or 1,500 across clock changes), so a day with a missing half-hour (too few Hive readings for `heating_interval`) or an unpriced one (no gas rate) is a gap in that line, never a partial total and never a zero. The rule is applied per line, so one line can be a gap while another is drawn. The estimated lines start with the first stored `day_ahead` rows (about 2026-11-16) and fill in one day at a time; nothing is backfilled, while Actual shows every day whose priced `heating_interval` rows cover all of its minutes (the first run rebuilds its history from the thermostat polls).
 
@@ -732,7 +732,7 @@ WITH bounds AS (
     CONVERT_TZ(CAST(DATE(CONVERT_TZ(UTC_TIMESTAMP(), 'UTC', '${timezone}')) + INTERVAL 1 DAY AS DATETIME), '${timezone}', 'UTC') AS to_utc
 ),
 spans AS (
-  SELECT 'current' AS series, r.starts_at, r.ends_at, r.cost_gbp
+  SELECT 'current' AS series, r.starts_at, r.ends_at, r.cost_gbp, NULL AS source
   FROM room_forecast_interval r
   CROSS JOIN bounds b
   WHERE r.kind = 'day_ahead'
@@ -742,7 +742,7 @@ spans AS (
 
   UNION ALL
 
-  SELECT 'plan' AS series, r.starts_at, r.ends_at, r.cost_gbp
+  SELECT 'plan' AS series, r.starts_at, r.ends_at, r.cost_gbp, NULL AS source
   FROM room_forecast_interval r
   CROSS JOIN bounds b
   WHERE r.kind = 'day_ahead'
@@ -752,7 +752,7 @@ spans AS (
 
   UNION ALL
 
-  SELECT 'actual' AS series, h.starts_at, h.ends_at, h.cost_gbp
+  SELECT 'actual' AS series, h.starts_at, h.ends_at, h.cost_gbp, h.source
   FROM heating_interval h
   CROSS JOIN bounds b
   WHERE h.starts_at >= b.from_utc
@@ -762,7 +762,8 @@ daily AS (
   SELECT
     series,
     DATE(CONVERT_TZ(starts_at, 'UTC', '${timezone}')) AS day,
-    SUM(cost_gbp) AS cost
+    SUM(cost_gbp) AS cost,
+    SUM(source = 'estimated') AS estimated_count
   FROM spans
   GROUP BY series, DATE(CONVERT_TZ(starts_at, 'UTC', '${timezone}'))
   HAVING SUM(IF(cost_gbp IS NULL, 0, TIMESTAMPDIFF(MINUTE, starts_at, ends_at))) = TIMESTAMPDIFF(
@@ -775,7 +776,8 @@ SELECT
   CONVERT_TZ(CAST(day AS DATETIME), '${timezone}', 'UTC') AS time,
   MAX(CASE WHEN series = 'current' THEN ROUND(cost, 4) END) AS current_cost,
   MAX(CASE WHEN series = 'plan' THEN ROUND(cost, 4) END) AS plan_cost,
-  MAX(CASE WHEN series = 'actual' THEN ROUND(cost, 4) END) AS actual_cost
+  MAX(CASE WHEN series = 'actual' AND estimated_count = 0 THEN ROUND(cost, 4) END) AS actual_cost,
+  MAX(CASE WHEN series = 'actual' AND estimated_count > 0 THEN ROUND(cost, 4) END) AS actual_estimated_cost
 FROM daily
 GROUP BY day
 ORDER BY day;

@@ -1054,7 +1054,7 @@
         "type": "mysql",
         "uid": "${DS_MYSQL}"
       },
-      "description": "Minutes per day the room was more than half a degree below the comfort temperature in force at each reading (the comfort line on the temperatures panel), so the thermostat's normal swing around its target doesn't count, counted only in clock hours in which the heating has been on at least once in the 365 days before the day, and never while no one is home (the Presence panel). Worked out hourly by octopus-app; a finished day never changes. A day with no comfort temperature yet is a gap, not a zero.",
+      "description": "Minutes per day the room was more than half a degree below the comfort temperature in force at each reading (the comfort line on the temperatures panel), so the thermostat's normal swing around its target doesn't count, counted only in clock hours in which the heating has been on at least once in the 365 days before the day, and never while no one is home (the Presence panel). Worked out hourly by octopus-app; a finished day never changes. It shows the last 30 days to now. A day with no comfort temperature yet is a gap, not a zero.",
       "fieldConfig": {
         "defaults": {
           "color": {
@@ -1181,6 +1181,7 @@
           }
         }
       ],
+      "timeFrom": "30d",
       "title": "Minutes Below Comfort",
       "type": "timeseries"
     },
@@ -1189,7 +1190,7 @@
         "type": "mysql",
         "uid": "${DS_MYSQL}"
       },
-      "description": "Daily minimum and maximum outdoor temperature (shaded between them) for complete London days, with the indoor average over waking hours: the average room temperature between the Wake Up and Bedtime hours (London time), drawn only for days with at least 80% of the expected thermostat polls in that window. Live outdoor readings are preferred over the archive. The dotted lines continue the minimum and maximum as forecasts from today onward.",
+      "description": "Daily minimum and maximum outdoor temperature (shaded between them) for complete London days, with the indoor average over waking hours: the average room temperature between the Wake Up and Bedtime hours (London time), drawn only for days with at least 80% of the expected thermostat polls in that window. Live outdoor readings are preferred over the archive. The dotted lines continue the minimum and maximum as forecasts from today onward. It shows the last 365 days.",
       "fieldConfig": {
         "defaults": {
           "color": {
@@ -1494,6 +1495,7 @@
           }
         }
       ],
+      "timeFrom": "365d",
       "title": "Daily Outdoor Temperature Band",
       "type": "timeseries"
     },
@@ -2409,7 +2411,7 @@
         "type": "mysql",
         "uid": "${DS_MYSQL}"
       },
-      "description": "Daily gas cost of the heating over the last 30 London days and today, in pounds, heating only at the gas unit rate with no standing charge. 'Current Schedule (estimated)' and 'Comfort Schedule (estimated)' are the day-ahead forecast calculated at that day's midnight from the room as it then was: under the Hive schedule as programmed (an Away Override or OFF in force is ignored) and under the comfort plan. If no calculation succeeds by 01:00, the last forecast made before midnight stands in, if one exists. 'Actual' is the cost of the heating half-hours as they happened (half-hours whose gas has not arrived yet are estimated from the minutes the heating was on). Each day's points sit at its midnight. Today's estimates show from midnight; Actual shows only for completed days. The estimated lines start with the first stored day-ahead forecast and fill in one day at a time; nothing before that is backfilled. A day is drawn only when every minute of it is covered by priced rows, so a gap is missing data, never a zero. Days up to 2 December 2026 follow the old rule: the forecast as the last evening run left it, which could carry an Away Override and show £0. The window is fixed whatever relative dashboard time range is chosen, but if the dashboard is zoomed or set to an absolute range Grafana ignores the panel's own range, and only the days inside that range show.",
+      "description": "Daily gas cost of the heating over the last 30 London days and today, in pounds, heating only at the gas unit rate with no standing charge. 'Current Schedule (estimated)' and 'Comfort Schedule (estimated)' are the day-ahead forecast calculated at that day's midnight from the room as it then was: under the Hive schedule as programmed (an Away Override or OFF in force is ignored) and under the comfort plan. If no calculation succeeds by 01:00, the last forecast made before midnight stands in, if one exists. 'Actual' is the cost of the heating half-hours as they happened. A day with any half-hour whose gas has not arrived yet (estimated from the minutes the heating was on) shows as a dashed 'Actual (estimated)' until all its gas is measured, then as the solid 'Actual'. Each day's points sit at its midnight. Today's estimates show from midnight; Actual shows only for completed days. The estimated lines start with the first stored day-ahead forecast and fill in one day at a time; nothing before that is backfilled. A day is drawn only when every minute of it is covered by priced rows, so a gap is missing data, never a zero. Days up to 2 December 2026 follow the old rule: the forecast as the last evening run left it, which could carry an Away Override and show £0. The window is fixed whatever relative dashboard time range is chosen, but if the dashboard is zoomed or set to an absolute range Grafana ignores the panel's own range, and only the days inside that range show.",
       "fieldConfig": {
         "defaults": {
           "color": {
@@ -2549,6 +2551,39 @@
                 "value": "Actual"
               }
             ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "actual_estimated_cost"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "orange",
+                  "mode": "fixed"
+                }
+              },
+              {
+                "id": "unit",
+                "value": "currencyGBP"
+              },
+              {
+                "id": "displayName",
+                "value": "Actual (estimated)"
+              },
+              {
+                "id": "custom.lineStyle",
+                "value": {
+                  "dash": [
+                    10,
+                    10
+                  ],
+                  "fill": "dash"
+                }
+              }
+            ]
           }
         ]
       },
@@ -2582,7 +2617,7 @@
           "editorMode": "code",
           "format": "table",
           "rawQuery": true,
-          "rawSql": "WITH bounds AS (\n  SELECT\n    CONVERT_TZ(CAST(DATE_SUB(DATE(CONVERT_TZ(UTC_TIMESTAMP(), 'UTC', '${timezone}')), INTERVAL 30 DAY) AS DATETIME), '${timezone}', 'UTC') AS from_utc,\n    CONVERT_TZ(CAST(DATE(CONVERT_TZ(UTC_TIMESTAMP(), 'UTC', '${timezone}')) + INTERVAL 1 DAY AS DATETIME), '${timezone}', 'UTC') AS to_utc\n),\nspans AS (\n  SELECT 'current' AS series, r.starts_at, r.ends_at, r.cost_gbp\n  FROM room_forecast_interval r\n  CROSS JOIN bounds b\n  WHERE r.kind = 'day_ahead'\n    AND r.scenario = 'current'\n    AND r.starts_at >= b.from_utc\n    AND r.starts_at < b.to_utc\n\n  UNION ALL\n\n  SELECT 'plan' AS series, r.starts_at, r.ends_at, r.cost_gbp\n  FROM room_forecast_interval r\n  CROSS JOIN bounds b\n  WHERE r.kind = 'day_ahead'\n    AND r.scenario = 'plan'\n    AND r.starts_at >= b.from_utc\n    AND r.starts_at < b.to_utc\n\n  UNION ALL\n\n  SELECT 'actual' AS series, h.starts_at, h.ends_at, h.cost_gbp\n  FROM heating_interval h\n  CROSS JOIN bounds b\n  WHERE h.starts_at >= b.from_utc\n    AND h.starts_at < b.to_utc\n),\ndaily AS (\n  SELECT\n    series,\n    DATE(CONVERT_TZ(starts_at, 'UTC', '${timezone}')) AS day,\n    SUM(cost_gbp) AS cost\n  FROM spans\n  GROUP BY series, DATE(CONVERT_TZ(starts_at, 'UTC', '${timezone}'))\n  HAVING SUM(IF(cost_gbp IS NULL, 0, TIMESTAMPDIFF(MINUTE, starts_at, ends_at))) = TIMESTAMPDIFF(\n    MINUTE,\n    CONVERT_TZ(CAST(day AS DATETIME), '${timezone}', 'UTC'),\n    CONVERT_TZ(CAST(day + INTERVAL 1 DAY AS DATETIME), '${timezone}', 'UTC')\n  )\n)\nSELECT\n  CONVERT_TZ(CAST(day AS DATETIME), '${timezone}', 'UTC') AS time,\n  MAX(CASE WHEN series = 'current' THEN ROUND(cost, 4) END) AS current_cost,\n  MAX(CASE WHEN series = 'plan' THEN ROUND(cost, 4) END) AS plan_cost,\n  MAX(CASE WHEN series = 'actual' THEN ROUND(cost, 4) END) AS actual_cost\nFROM daily\nGROUP BY day\nORDER BY day;",
+          "rawSql": "WITH bounds AS (\n  SELECT\n    CONVERT_TZ(CAST(DATE_SUB(DATE(CONVERT_TZ(UTC_TIMESTAMP(), 'UTC', '${timezone}')), INTERVAL 30 DAY) AS DATETIME), '${timezone}', 'UTC') AS from_utc,\n    CONVERT_TZ(CAST(DATE(CONVERT_TZ(UTC_TIMESTAMP(), 'UTC', '${timezone}')) + INTERVAL 1 DAY AS DATETIME), '${timezone}', 'UTC') AS to_utc\n),\nspans AS (\n  SELECT 'current' AS series, r.starts_at, r.ends_at, r.cost_gbp, NULL AS source\n  FROM room_forecast_interval r\n  CROSS JOIN bounds b\n  WHERE r.kind = 'day_ahead'\n    AND r.scenario = 'current'\n    AND r.starts_at >= b.from_utc\n    AND r.starts_at < b.to_utc\n\n  UNION ALL\n\n  SELECT 'plan' AS series, r.starts_at, r.ends_at, r.cost_gbp, NULL AS source\n  FROM room_forecast_interval r\n  CROSS JOIN bounds b\n  WHERE r.kind = 'day_ahead'\n    AND r.scenario = 'plan'\n    AND r.starts_at >= b.from_utc\n    AND r.starts_at < b.to_utc\n\n  UNION ALL\n\n  SELECT 'actual' AS series, h.starts_at, h.ends_at, h.cost_gbp, h.source\n  FROM heating_interval h\n  CROSS JOIN bounds b\n  WHERE h.starts_at >= b.from_utc\n    AND h.starts_at < b.to_utc\n),\ndaily AS (\n  SELECT\n    series,\n    DATE(CONVERT_TZ(starts_at, 'UTC', '${timezone}')) AS day,\n    SUM(cost_gbp) AS cost,\n    SUM(source = 'estimated') AS estimated_count\n  FROM spans\n  GROUP BY series, DATE(CONVERT_TZ(starts_at, 'UTC', '${timezone}'))\n  HAVING SUM(IF(cost_gbp IS NULL, 0, TIMESTAMPDIFF(MINUTE, starts_at, ends_at))) = TIMESTAMPDIFF(\n    MINUTE,\n    CONVERT_TZ(CAST(day AS DATETIME), '${timezone}', 'UTC'),\n    CONVERT_TZ(CAST(day + INTERVAL 1 DAY AS DATETIME), '${timezone}', 'UTC')\n  )\n)\nSELECT\n  CONVERT_TZ(CAST(day AS DATETIME), '${timezone}', 'UTC') AS time,\n  MAX(CASE WHEN series = 'current' THEN ROUND(cost, 4) END) AS current_cost,\n  MAX(CASE WHEN series = 'plan' THEN ROUND(cost, 4) END) AS plan_cost,\n  MAX(CASE WHEN series = 'actual' AND estimated_count = 0 THEN ROUND(cost, 4) END) AS actual_cost,\n  MAX(CASE WHEN series = 'actual' AND estimated_count > 0 THEN ROUND(cost, 4) END) AS actual_estimated_cost\nFROM daily\nGROUP BY day\nORDER BY day;",
           "refId": "A",
           "sql": {
             "columns": [
@@ -2883,8 +2918,8 @@
   },
   "timepicker": {},
   "timezone": "Europe/London",
-  "title": "pi-desktop: gas-heating-monitoring",
-  "uid": "gas-heating-monitoring",
+  "title": "pi-desktop: heating-monitoring",
+  "uid": "heating-monitoring",
   "version": 2,
   "weekStart": ""
 }
