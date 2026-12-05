@@ -1,3 +1,5 @@
+> Work complete — PR ready to merge.
+
 # Issues: bugfix-daily-gas-narrow-bars-side-by-side
 
 ## Daily Gas: narrow the bars so actual and estimate stand side by side inside their day
