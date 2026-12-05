@@ -82,7 +82,9 @@ def test_the_cost_comparison_estimates_are_the_frozen_day_ahead_forecast() -> No
         ), series
     actual_branch = sql[sql.index("'actual' AS series") :]
     assert "FROM heating_interval" in actual_branch
-    assert "h.source" not in sql  # measured and estimated hours both count
+    # measured and estimated half-hours both count: source labels, never filters
+    assert "h.source =" not in sql
+    assert "h.source IN" not in sql
 
 
 def test_the_cost_comparison_covers_thirty_london_days_and_today() -> None:
@@ -135,14 +137,19 @@ def test_the_cost_comparison_keeps_a_day_only_when_every_minute_is_priced() -> N
     assert sql.index("GROUP BY series,") < sql.index("HAVING SUM(")
     assert "COUNT(cost_gbp)" not in sql
     # each output column takes its own series, so no two lines can be swapped
-    for series, column in (
-        ("current", "current_cost"),
-        ("plan", "plan_cost"),
-        ("actual", "actual_cost"),
-    ):
+    for series, column in (("current", "current_cost"), ("plan", "plan_cost")):
         assert (
             f"MAX(CASE WHEN series = '{series}' THEN ROUND(cost, 4) END) AS {column}"
             in sql
+        ), column
+    # the actual day is solid or dashed by whether any half-hour is estimated
+    for condition, column in (
+        ("estimated_count = 0", "actual_cost"),
+        ("estimated_count > 0", "actual_estimated_cost"),
+    ):
+        assert (
+            f"MAX(CASE WHEN series = 'actual' AND {condition} "
+            f"THEN ROUND(cost, 4) END) AS {column}" in sql
         ), column
     assert "CONVERT_TZ(CAST(day + INTERVAL 1 DAY AS DATETIME)" in sql
 

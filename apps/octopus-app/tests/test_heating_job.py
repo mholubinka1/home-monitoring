@@ -242,7 +242,8 @@ def test_a_stored_model_with_no_measurable_baseload_writes_no_forecast_and_does_
             )
         ).delete(synchronize_session=False)
 
-    job.refresh(now=NOW + timedelta(days=1))
+    # A retry today could not help, so the run counts as done.
+    assert job.refresh(now=NOW + timedelta(days=1)) is True
 
     assert _model_count(mariadb_client) == 1
     # The old forecast is not left standing.
@@ -299,7 +300,8 @@ def test_a_stored_usable_model_missing_a_number_names_it_when_it_fails(
 def test_no_usable_gas_days_writes_nothing_and_does_not_raise(
     mariadb_client: MariaDBClient,
 ) -> None:
-    HeatingModelJob(mariadb_client).refresh(now=NOW)
+    # A retry today could not help, so the run counts as done.
+    assert HeatingModelJob(mariadb_client).refresh(now=NOW) is True
 
     assert _model_count(mariadb_client) == 0
 

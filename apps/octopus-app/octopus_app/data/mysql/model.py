@@ -224,6 +224,20 @@ class heating_forecast_day(SQLBase):
     computed_at = Column(DateTime, nullable=False)
 
 
+class heating_forecast_lock(SQLBase):
+    __tablename__ = "heating_forecast_lock"
+    __table_args__: ClassVar[dict[str, str]] = {"schema": "octopus"}
+
+    # One row per Local Day, written once by the day's first successful forecast
+    # run and never rewritten: the Locked Gas Prediction.
+    date = Column(Date, primary_key=True)
+    model_id = Column(Integer, nullable=False)
+    forecast_mean = Column(_DOUBLE, nullable=False)
+    effective_temp = Column(_DOUBLE, nullable=False)
+    expected_gas = Column(_DOUBLE, nullable=False)
+    locked_at = Column(DateTime, nullable=False)
+
+
 class heating_interval(SQLBase):
     __tablename__ = "heating_interval"
     __table_args__: ClassVar[dict[str, str]] = {"schema": "octopus"}

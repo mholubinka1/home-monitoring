@@ -21,6 +21,13 @@ WORKFLOWS_DIR = Path(__file__).resolve().parents[2] / ".github" / "workflows"
 WORKFLOW_FILES = ["ci.yml"]
 
 
+def _without_outer_git() -> dict[str, str]:
+    """The environment minus git's GIT_* variables: a commit hook sets them, and
+    in a worktree GIT_INDEX_FILE is absolute, so a test repository's git
+    commands would otherwise write to the outer repository's index."""
+    return {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+
+
 def _workflow(name: str) -> dict[str, Any]:
     return yaml.safe_load((WORKFLOWS_DIR / name).read_text(encoding="utf-8"))
 
@@ -212,7 +219,7 @@ class _BaselineRepo:
         return subprocess.run(
             ["git", *args],
             cwd=cwd,
-            env={**os.environ, **identity},
+            env={**_without_outer_git(), **identity},
             capture_output=True,
             text=True,
             check=True,
@@ -258,7 +265,7 @@ class _BaselineRepo:
         self, actual: int, tested_sha: str
     ) -> "subprocess.CompletedProcess[str]":
         env = {
-            **os.environ,
+            **_without_outer_git(),
             "PATH": f"{self.root / 'bin'}{os.pathsep}{os.environ['PATH']}",
             "FAKE_ACTUAL": str(actual),
             "GITHUB_REF_NAME": self.BRANCH,

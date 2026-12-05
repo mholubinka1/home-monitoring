@@ -151,8 +151,9 @@ def test_current_tariff_prices_is_a_time_series_at_the_top_of_the_right_column()
     panel = _panel(CURRENT_TARIFF_PRICES_ID)
 
     assert panel["type"] == "timeseries"
-    assert panel["title"] == "Current Tariff Prices"
-    assert panel["gridPos"] == {"h": 9, "w": 10, "x": 14, "y": 0}
+    assert panel["title"] == "Current Tariff Prices: Today/Tomorrow/Future"
+    # the layout as rearranged by hand on the Pi
+    assert panel["gridPos"] == {"h": 8, "w": 5, "x": 9, "y": 0}
     assert panel["fieldConfig"]["defaults"]["unit"] == "p/kwh"
     thresholds = panel["fieldConfig"]["defaults"]["thresholds"]["steps"]
     assert (
@@ -207,11 +208,12 @@ def test_the_now_and_plus_24h_markers_show_on_both_price_charts() -> None:
         assert marker["filter"]["ids"] == [AGILE_PRICES_ID, CURRENT_TARIFF_PRICES_ID]
 
 
-def test_the_agile_prices_and_cheapest_window_sit_below_the_current_tariff_prices() -> (
-    None
-):
-    assert _panel(AGILE_PRICES_ID)["gridPos"]["y"] == 9
-    assert _panel(CHEAPEST_WINDOW_ID)["gridPos"]["y"] == 18
+def test_the_agile_prices_top_the_right_column_with_the_cheapest_window_below() -> None:
+    # the layout as rearranged by hand on the Pi
+    agile = _panel(AGILE_PRICES_ID)["gridPos"]
+    cheapest = _panel(CHEAPEST_WINDOW_ID)["gridPos"]
+    assert (agile["x"], agile["y"]) == (14, 0)
+    assert (cheapest["x"], cheapest["y"]) == (14, agile["y"] + agile["h"])
 
 
 def test_no_two_electricity_panels_overlap() -> None:

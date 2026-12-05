@@ -242,6 +242,22 @@ def test_a_day_ahead_check_that_attempts_a_calculation_records_a_successful_run(
     assert _statuses(mariadb_client, "day_ahead_forecast") == ["success"]
 
 
+def test_a_heating_model_run_with_no_forecast_for_today_stays_due_for_the_next_tick(
+    mariadb_client: MariaDBClient,
+) -> None:
+    jobs = _Jobs()
+    jobs.heating.refresh.side_effect = [False, True]  # the forecast arrives later
+    clock = _Clock()
+    tick = Tick(jobs.steps(), mariadb_client, clock)
+
+    _tick_at(tick, clock, datetime(2026, 12, 3, 4, 5, tzinfo=UTC))
+    assert not _statuses(mariadb_client, "heating_model_refresh")
+
+    _tick_at(tick, clock, datetime(2026, 12, 3, 4, 15, tzinfo=UTC))
+    assert jobs.heating.refresh.call_count == 2
+    assert _statuses(mariadb_client, "heating_model_refresh") == ["success"]
+
+
 def test_the_daily_refetch_works_out_its_retention_window_when_it_runs(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

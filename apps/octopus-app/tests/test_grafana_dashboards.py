@@ -418,19 +418,13 @@ def test_a_forecast_day_is_hidden_once_an_outdoor_reading_covers_it() -> None:
     assert "MAX(f2.id)" not in sql
 
 
-def test_the_daily_gas_panel_no_longer_carries_the_forecast() -> None:
-    panel = _panel("Daily Gas and Outdoor Temperature (${gas_unit})")
-
-    assert "weather_forecast" not in " ".join(t["rawSql"] for t in panel["targets"])
-    assert "forecast_mean" not in json.dumps(panel)
-    assert "forecast" not in panel["description"].lower()
-
-
 LATEST_USABLE_MODEL = "SELECT m.id FROM heating_model m WHERE m.usable = 1 ORDER BY m.fitted_at DESC, m.id DESC LIMIT 1"
 
 
-def _rate_lookup(sql: str) -> str:
-    start = sql.index("JOIN agreement a")
+def _rate_lookup(sql: str, occurrence: int = 0) -> str:
+    start = -1
+    for _ in range(occurrence + 1):
+        start = sql.index("JOIN agreement a", start + 1)
     return sql[start : sql.index("WHERE ${gas_unit:sqlstring}", start)]
 
 
@@ -459,9 +453,13 @@ def test_expected_gas_bars_come_from_the_forecast_days_of_the_latest_usable_mode
     assert "f.expected_gas * pr.unit_rate / 100" in pounds
     assert "AS expected_unit_cost_gbp" in pounds
     assert "AS expected_standing_charge_gbp" in pounds
-    # Expected pounds are priced exactly as the actual ones are (query B).
-    actual = _query("Daily Gas and Outdoor Temperature (${gas_unit})", "B")
-    assert _rate_lookup(pounds) == _rate_lookup(actual).replace("s.date", "f.date")
+    # Expected pounds, locked or forecast, are priced exactly as the actual ones
+    # are (query B).
+    actual = _rate_lookup(
+        _query("Daily Gas and Outdoor Temperature (${gas_unit})", "B")
+    )
+    assert _rate_lookup(pounds, 0) == actual.replace("s.date", "l.date")
+    assert _rate_lookup(pounds, 1) == actual.replace("s.date", "f.date")
 
 
 def test_expected_gas_bars_are_lighter_and_labelled_expected() -> None:
@@ -527,8 +525,6 @@ def test_the_band_shows_temperatures_only() -> None:
         "min_temp",
         "max_temp",
         "indoor_avg",
-        "forecast_min",
-        "forecast_max",
     }
     for unused in ("sunshine", "radiation", "mean"):
         assert unused not in sql, unused
@@ -605,70 +601,15 @@ def test_the_daily_gas_panel_keeps_its_outdoor_mean_line() -> None:
     assert "AVG(temp) AS mean_temp" in _query(panel, "C")
 
 
-def test_the_band_continues_its_minimum_and_maximum_as_dotted_forecast_lines() -> None:
-    overrides = _panel_overrides(BAND)
-
-    for forecast, observed in (
-        ("forecast_min", "min_temp"),
-        ("forecast_max", "max_temp"),
-    ):
-        assert overrides[forecast]["custom.lineStyle"]["fill"] == "dash", forecast
-        assert overrides[forecast]["color"] == overrides[observed]["color"], forecast
-
-
-@pytest.mark.parametrize(
-    ("ref_id", "column", "source"),
-    [("B", "forecast_min", "min_temp"), ("C", "forecast_max", "max_temp")],
-)
-def test_a_forecast_line_reads_the_newest_fetch_with_a_value_from_today_on(
-    ref_id: str, column: str, source: str
-) -> None:
-    # hive-app keeps one forecast row per source and date, so a day whose
-    # forecast lacks the value drops out of that line only (a null minimum
-    # leaves the maximum line intact).
-    sql = _query(BAND, ref_id)
-
-    assert f"AS {column}" in sql
-    assert "FROM weather_forecast f" in sql
-    assert f"f.{source} IS NOT NULL" in sql
-    assert f"f2.{source} IS NOT NULL" in sql
-    assert "f.target_date >= DATE(CONVERT_TZ(UTC_TIMESTAMP()" in sql
-    assert "ORDER BY f2.fetched_at DESC, f2.id DESC LIMIT 1" in sql
-    assert "MAX(f2.id)" not in sql
-    assert f"ROUND(f.{source}, 1)" in sql
-    assert "WHERE $__timeFilter(time)" in sql
-
-
-@pytest.mark.parametrize("ref_id", ["B", "C"])
-def test_forecast_points_sit_at_london_midnight_like_the_observed_days(
-    ref_id: str,
-) -> None:
-    sql = _query(BAND, ref_id)
-
-    assert "CONVERT_TZ(CAST(f.target_date AS DATETIME), '${timezone}', 'UTC')" in sql
-    assert "INTERVAL 12 HOUR" not in sql
-
-
-def test_the_forecast_lines_are_dotted_unfilled_and_named() -> None:
-    overrides = _panel_overrides(BAND)
-
-    for forecast, name in (
-        ("forecast_min", "forecast minimum"),
-        ("forecast_max", "forecast maximum"),
-    ):
-        assert overrides[forecast]["unit"] == "celsius", forecast
-        assert overrides[forecast]["displayName"] == name, forecast
-        assert "custom.fillBelowTo" not in overrides[forecast], forecast
-        assert "custom.fillOpacity" not in overrides[forecast], forecast
-
-
-def test_the_band_describes_its_dotted_forecast_without_sunshine_or_radiation() -> None:
+def test_the_band_draws_no_forecast_now_its_window_ends_today() -> None:
+    # a panel time of 365d ends at now, so forecast lines would show only today
     band = _panel(BAND)
-    text = json.dumps(band).lower()
 
-    assert "forecast" in band["description"].lower()
+    assert [t["refId"] for t in band["targets"]] == ["A"]
+    assert "weather_forecast" not in json.dumps(band)
+    assert "dotted" not in band["description"].lower()
     for unused in ("sunshine", "radiation"):
-        assert unused not in text, unused
+        assert unused not in json.dumps(band).lower(), unused
 
 
 def test_the_temperature_panel_draws_the_two_room_forecasts_as_dotted_lines() -> None:

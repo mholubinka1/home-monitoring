@@ -205,6 +205,10 @@ The temperature the Heating Model uses for a day, `(1 - w) * today + w * yesterd
 The learned relationship between weather and daily gas, `gas = baseload + slope * max(0, threshold - effective temperature)`, fitted over a rolling 12 months and refitted weekly by octopus-app, which also projects 7 days ahead. The cost forecast and gas dashboard read its tables ([ADR-0030](adr/0030-learned-heating-model-and-its-adoption-by-the-cost-forecast.md)).
 _Avoid_: regression (the older fixed-threshold method)
 
+**Locked Gas Prediction**:
+A Local Day's expected gas from the Heating Model as the first successful forecast run of that day left it, kept once and never changed, so the gas dashboard can show it beside the day's actual gas when that arrives.
+_Avoid_: day-ahead forecast (the room model's midnight cost forecast)
+
 **Baseload**:
 The gas used on a day with no heating (hot water and cooking), measured as a trailing 120-day moving average from warm days, interpolated across winter gaps and held flat at the ends. Away days (gas below about a third of baseload) are excluded from the fit.
 

@@ -671,13 +671,22 @@ These panels come from the hypervolt-agile charging scheduler's own dashboard. T
 
 ### Local Petrol Price — gauge, id 20
 
-The most recent recorded fuel price in pence per litre (`p/L`), as a gauge from 100 to 200 with threshold colours green, yellow from 120, orange from 140 and red from 160.
+The most recent recorded fuel price in pence per litre (`p/L`), as a gauge whose dial runs from the lowest to the highest recorded price of the last 3 months (100 to 200 when no price was recorded in that window) with threshold colours green, yellow from 120, orange from 140 and red from 160.
 
 ```sql
 SELECT fuel_price_pence_per_litre AS fuel_price_p_per_litre
 FROM fuel_price_threshold
 WHERE fuel_price_pence_per_litre IS NOT NULL
 ORDER BY recorded_at DESC LIMIT 1;
+```
+
+Query B gives the dial's ends; a "Config from query results" transformation (`configFromData`) maps `dial_min` to the gauge's min and `dial_max` to its max. The `COALESCE` fallback keeps the dial at 100 to 200 when the table has no price in the window.
+
+```sql
+SELECT COALESCE(MIN(fuel_price_pence_per_litre), 100) AS dial_min,
+  COALESCE(MAX(fuel_price_pence_per_litre), 200) AS dial_max
+FROM fuel_price_threshold
+WHERE recorded_at >= UTC_TIMESTAMP() - INTERVAL 3 MONTH;
 ```
 
 ### Petrol Price vs. Car Charging Price Threshold — timeseries, id 21
@@ -692,6 +701,34 @@ FROM fuel_price_threshold
 WHERE $__timeFilter(recorded_at)
 ORDER BY recorded_at;
 ```
+
+Query B draws the 3-month low and high as two flat, dashed orange lines (`3-month low`, `3-month high`, left `p/L` axis, no fill). It returns one row at each end of the panel's window (`$__timeFrom()` and `$__timeTo()`), each carrying the lowest and highest fuel price recorded in the last 3 months, so each line spans the window flat.
+
+```sql
+SELECT $__timeFrom() AS time,
+  MIN(fuel_price_pence_per_litre) AS price_low_3m,
+  MAX(fuel_price_pence_per_litre) AS price_high_3m
+FROM fuel_price_threshold
+WHERE recorded_at >= UTC_TIMESTAMP() - INTERVAL 3 MONTH
+UNION ALL
+SELECT $__timeTo() AS time,
+  MIN(fuel_price_pence_per_litre) AS price_low_3m,
+  MAX(fuel_price_pence_per_litre) AS price_high_3m
+FROM fuel_price_threshold
+WHERE recorded_at >= UTC_TIMESTAMP() - INTERVAL 3 MONTH
+ORDER BY time;
+```
+
+### Measured on a throwaway copy (2026-12-05)
+
+Both petrol panels' queries were run on a throwaway `mariadb:latest` copy of the Pi's database (`--memory 512m`, the live `memory.cnf`, restarted before each query), never on the live database. The idle server sat at about 84 MiB.
+
+| Query | Rows | Peak memory | Result |
+| --- | --- | --- | --- |
+| Local Petrol Price A (latest price) | 1 | 84 MiB | the needle |
+| Local Petrol Price B (dial range) | 1 | 85 MiB | 154.6 to 171.6 p/L |
+| Petrol Price chart A | 1,200 | 84 MiB | 45 days of readings |
+| Petrol Price chart B (3-month low and high) | 2 | 84 MiB | one point at each end of the window |
 
 ---
 

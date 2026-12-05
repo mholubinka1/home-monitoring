@@ -270,10 +270,61 @@
             ],
             "limit": 50
           }
+        },
+        {
+          "dataset": "home_monitoring",
+          "datasource": {
+            "type": "mysql",
+            "uid": "${DS_MYSQL}"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT COALESCE(MIN(fuel_price_pence_per_litre), 100) AS dial_min,\n  COALESCE(MAX(fuel_price_pence_per_litre), 200) AS dial_max\nFROM fuel_price_threshold\nWHERE recorded_at >= UTC_TIMESTAMP() - INTERVAL 3 MONTH;",
+          "refId": "B",
+          "sql": {
+            "columns": [
+              {
+                "parameters": [],
+                "type": "function"
+              }
+            ],
+            "groupBy": [
+              {
+                "property": {
+                  "type": "string"
+                },
+                "type": "groupBy"
+              }
+            ],
+            "limit": 50
+          }
         }
       ],
       "title": "Local Petrol Price",
-      "type": "gauge"
+      "type": "gauge",
+      "transformations": [
+        {
+          "id": "configFromData",
+          "options": {
+            "configRefId": "B",
+            "applyTo": {
+              "id": "byName",
+              "options": "fuel_price_p_per_litre"
+            },
+            "mappings": [
+              {
+                "fieldName": "dial_min",
+                "handlerKey": "min"
+              },
+              {
+                "fieldName": "dial_max",
+                "handlerKey": "max"
+              }
+            ]
+          }
+        }
+      ]
     },
     {
       "datasource": {
@@ -341,7 +392,7 @@
       "gridPos": {
         "h": 7,
         "w": 4,
-        "x": 2,
+        "x": 5,
         "y": 0
       },
       "id": 2,
@@ -515,7 +566,7 @@
       "gridPos": {
         "h": 7,
         "w": 3,
-        "x": 6,
+        "x": 2,
         "y": 0
       },
       "id": 1,
@@ -680,6 +731,88 @@
                 }
               }
             ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "price_low_3m"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "3-month low"
+              },
+              {
+                "id": "custom.lineStyle",
+                "value": {
+                  "dash": [
+                    10,
+                    10
+                  ],
+                  "fill": "dash"
+                }
+              },
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "orange",
+                  "mode": "fixed"
+                }
+              },
+              {
+                "id": "custom.axisLabel",
+                "value": "p/L"
+              },
+              {
+                "id": "custom.axisPlacement",
+                "value": "left"
+              },
+              {
+                "id": "custom.fillOpacity",
+                "value": 0
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "price_high_3m"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "3-month high"
+              },
+              {
+                "id": "custom.lineStyle",
+                "value": {
+                  "dash": [
+                    10,
+                    10
+                  ],
+                  "fill": "dash"
+                }
+              },
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "orange",
+                  "mode": "fixed"
+                }
+              },
+              {
+                "id": "custom.axisLabel",
+                "value": "p/L"
+              },
+              {
+                "id": "custom.axisPlacement",
+                "value": "left"
+              },
+              {
+                "id": "custom.fillOpacity",
+                "value": 0
+              }
+            ]
           }
         ]
       },
@@ -687,7 +820,7 @@
         "h": 7,
         "w": 5,
         "x": 9,
-        "y": 0
+        "y": 8
       },
       "id": 21,
       "options": {
@@ -715,6 +848,35 @@
           "rawQuery": true,
           "rawSql": "SELECT recorded_at AS time,\n  fuel_price_pence_per_litre AS fuel_price_p_per_litre,\n  effective_limit_incl_vat AS effective_limit_p_per_kwh\nFROM fuel_price_threshold\nWHERE $__timeFilter(recorded_at)\nORDER BY recorded_at;",
           "refId": "A",
+          "sql": {
+            "columns": [
+              {
+                "parameters": [],
+                "type": "function"
+              }
+            ],
+            "groupBy": [
+              {
+                "property": {
+                  "type": "string"
+                },
+                "type": "groupBy"
+              }
+            ],
+            "limit": 50
+          }
+        },
+        {
+          "dataset": "home_monitoring",
+          "datasource": {
+            "type": "mysql",
+            "uid": "${DS_MYSQL}"
+          },
+          "editorMode": "code",
+          "format": "time_series",
+          "rawQuery": true,
+          "rawSql": "SELECT $__timeFrom() AS time,\n  MIN(fuel_price_pence_per_litre) AS price_low_3m,\n  MAX(fuel_price_pence_per_litre) AS price_high_3m\nFROM fuel_price_threshold\nWHERE recorded_at >= UTC_TIMESTAMP() - INTERVAL 3 MONTH\nUNION ALL\nSELECT $__timeTo() AS time,\n  MIN(fuel_price_pence_per_litre) AS price_low_3m,\n  MAX(fuel_price_pence_per_litre) AS price_high_3m\nFROM fuel_price_threshold\nWHERE recorded_at >= UTC_TIMESTAMP() - INTERVAL 3 MONTH\nORDER BY time;",
+          "refId": "B",
           "sql": {
             "columns": [
               {
@@ -851,9 +1013,9 @@
         ]
       },
       "gridPos": {
-        "h": 9,
-        "w": 10,
-        "x": 14,
+        "h": 8,
+        "w": 5,
+        "x": 9,
         "y": 0
       },
       "hideTimeOverride": false,
@@ -901,7 +1063,7 @@
           }
         }
       ],
-      "title": "Current Tariff Prices",
+      "title": "Current Tariff Prices: Today/Tomorrow/Future",
       "type": "timeseries"
     },
     {
@@ -1041,7 +1203,7 @@
         "h": 9,
         "w": 10,
         "x": 14,
-        "y": 9
+        "y": 0
       },
       "hideTimeOverride": false,
       "id": 3,
@@ -1274,7 +1436,7 @@
       },
       "gridPos": {
         "h": 8,
-        "w": 8,
+        "w": 4,
         "x": 0,
         "y": 7
       },
@@ -1387,8 +1549,8 @@
       },
       "gridPos": {
         "h": 8,
-        "w": 6,
-        "x": 8,
+        "w": 5,
+        "x": 4,
         "y": 7
       },
       "id": 6,
@@ -1499,7 +1661,7 @@
         "h": 6,
         "w": 10,
         "x": 14,
-        "y": 18
+        "y": 9
       },
       "id": 13,
       "options": {
@@ -1718,7 +1880,7 @@
         "h": 8,
         "w": 7,
         "x": 10,
-        "y": 24
+        "y": 15
       },
       "id": 9,
       "options": {
@@ -1868,7 +2030,7 @@
         "h": 8,
         "w": 7,
         "x": 17,
-        "y": 24
+        "y": 15
       },
       "id": 10,
       "options": {
@@ -1997,7 +2159,7 @@
         "h": 8,
         "w": 5,
         "x": 10,
-        "y": 32
+        "y": 23
       },
       "id": 14,
       "options": {
@@ -2124,7 +2286,7 @@
         "h": 8,
         "w": 4,
         "x": 15,
-        "y": 32
+        "y": 23
       },
       "id": 8,
       "options": {
@@ -2248,7 +2410,7 @@
         "h": 8,
         "w": 5,
         "x": 19,
-        "y": 32
+        "y": 23
       },
       "id": 7,
       "options": {

@@ -97,6 +97,10 @@ def build_steps(  # pylint: disable=too-many-arguments,too-many-locals
     def day_ahead() -> object:
         return None if room_forecast.refresh_day_ahead() else NOTHING_TO_DO
 
+    def heating_model() -> object:
+        # No forecast for today: stay due, so a later Tick locks the day.
+        return None if heating.refresh() else NOTHING_TO_DO
+
     def backfill() -> None:
         _retrieve_full_window("Consumption backfill.", consumption, refresh_config)
 
@@ -122,7 +126,7 @@ def build_steps(  # pylint: disable=too-many-arguments,too-many-locals
         Step(ROOM_FORECAST_JOB, hourly(), room_forecast.refresh, (HEATING_HOUR_JOB,)),
         Step(CONSUMPTION_BACKFILL_JOB, daily, backfill),
         Step(CONSUMPTION_SUMMARY_JOB, daily, consumption_summary.refresh),
-        Step(HEATING_MODEL_JOB, daily, heating.refresh, (CONSUMPTION_SUMMARY_JOB,)),
+        Step(HEATING_MODEL_JOB, daily, heating_model, (CONSUMPTION_SUMMARY_JOB,)),
         Step(PRUNE_OLD_DATA_JOB, daily, pruner.run, (CONSUMPTION_SUMMARY_JOB,)),
     ]
 
