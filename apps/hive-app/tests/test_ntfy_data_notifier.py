@@ -1,9 +1,9 @@
 from datetime import timedelta
 
 import pytest
-import requests
 import responses
 
+from common.ntfy import NtfyDeliveryError
 from hive_app.data.notify import RUNBOOK_URL, NtfyDataNotifier
 
 TOPIC_URL = "https://ntfy.sh/home-monitoring-hive-data-ntfy-test"
@@ -59,5 +59,5 @@ def test_data_restored_is_default_priority_with_no_click_link() -> None:
 def test_a_delivery_error_from_ntfy_is_raised() -> None:
     responses.add(responses.POST, TOPIC_URL, status=500)
 
-    with pytest.raises(requests.HTTPError):
+    with pytest.raises(NtfyDeliveryError):
         NtfyDataNotifier(TOPIC_URL).notify_data_restored(timedelta(minutes=45))
