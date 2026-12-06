@@ -1,3 +1,5 @@
+> Work complete — PR ready to merge.
+
 # Issues: feature/quiet-day-room-near-comfort
 
 ## A Quiet Day counts only held time with the room near the Comfort Temperature
