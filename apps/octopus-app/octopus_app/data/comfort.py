@@ -18,8 +18,9 @@ BOOST_GAP = timedelta(minutes=10)
 COMFORT_FLOOR = 16.0
 # The gas dashboard's comfort query (query D) repeats this step as 0.5.
 COMFORT_STEP = 0.5
-# How far below the comfort temperature a Held Boost's room may be, and how far
-# below it a reading must be to count as minutes below comfort.
+# How far below the comfort temperature a Held Boost's room may be, how far
+# below it a reading must be to count as minutes below comfort, and how far
+# above it the room may be for held time to count towards a Quiet Day.
 HELD_MARGIN = 0.5
 QUIET_DAYS_PER_STEP = 3
 QUIET_MINUTES = 120
@@ -113,9 +114,9 @@ def is_quiet_day(
     no_one_home: list[Period],
 ) -> bool:
     """Whether a day was quiet: no boost started in the Comfort Window (naive
-    UTC), Hive held the comfort temperature (in half degrees) for at least
-    QUIET_MINUTES of it with someone home, and the heating was on at some point
-    in it."""
+    UTC), and Hive held the comfort temperature (in half degrees) for at least
+    QUIET_MINUTES of it with someone home and the room read no more than the
+    margin above it. A room below it still counts; an unread one does not."""
     opens, closes = window
     polls = list(polls)
     if any(
@@ -125,12 +126,13 @@ def is_quiet_day(
         return False
     in_window = [poll for poll in polls if opens <= poll.polled_at < closes]
     held_minutes = POLL_MINUTES * sum(
-        poll.holds(comfort_temp) and not _within(poll.polled_at, no_one_home)
+        poll.holds(comfort_temp)
+        and not _within(poll.polled_at, no_one_home)
+        and poll.current_temp is not None
+        and poll.current_temp <= comfort_temp + HELD_MARGIN
         for poll in in_window
     )
-    return held_minutes >= QUIET_MINUTES and any(
-        poll.is_evidence and poll.heating_on for poll in in_window
-    )
+    return held_minutes >= QUIET_MINUTES
 
 
 def round_up_to_half(temperature: float) -> float:

@@ -760,16 +760,100 @@ def test_held_time_while_no_one_is_home_does_not_count_towards_a_quiet_day(
     assert today.quiet_count == 0
 
 
-def test_a_day_with_the_heating_never_on_in_the_window_is_not_quiet(
+def _seed_held_at_home(
+    client: MariaDBClient,
+    start: datetime,
+    *,
+    room: float | None,
+    minutes: int = 120,
+) -> None:
+    """Hive holding 17.0 from `start` for `minutes` with the room at `room`, the
+    heating on throughout and no boost."""
+    _seed_polls(client, start, room=room, count=minutes // 2, target=17.0, on=True)
+
+
+def test_time_with_the_room_more_than_half_a_degree_above_does_not_make_a_quiet_day(
     mariadb_client: MariaDBClient,
 ) -> None:
-    # Given two hours held at home, with the room warm enough that the heating
-    # never came on
+    # Given 17.0 with two Quiet Days counted, and today two hours held at home
+    # with the room at 17.6
+    _seed_stepped_comfort(
+        mariadb_client, TODAY - timedelta(days=1), 17.0, quiet_count=2
+    )
+    _seed_held_at_home(mariadb_client, _at(TODAY, HELD), room=17.6)
+
+    ComfortDayJob(mariadb_client).refresh(NOW)
+
+    # Then it is neither quiet nor a raise, and the count is unchanged
+    today = _comfort_days(mariadb_client)[TODAY]
+    assert today.day_kind is None
+    assert today.quiet_count == 2
+
+
+def test_time_with_the_room_exactly_half_a_degree_above_makes_a_quiet_day(
+    mariadb_client: MariaDBClient,
+) -> None:
+    # Given 17.0, and today two hours held at home with the room at 17.5
+    _seed_stepped_comfort(mariadb_client, TODAY - timedelta(days=1), 17.0)
+    _seed_held_at_home(mariadb_client, _at(TODAY, HELD), room=17.5)
+
+    ComfortDayJob(mariadb_client).refresh(NOW)
+
+    assert _comfort_days(mariadb_client)[TODAY].day_kind == "quiet"
+
+
+def test_time_with_the_room_below_the_comfort_temperature_makes_a_quiet_day(
+    mariadb_client: MariaDBClient,
+) -> None:
+    # Given 17.0, and today two hours held at home with the heating unable to
+    # lift the room above 16.2 and nobody boosting
+    _seed_stepped_comfort(mariadb_client, TODAY - timedelta(days=1), 17.0)
+    _seed_held_at_home(mariadb_client, _at(TODAY, HELD), room=16.2)
+
+    ComfortDayJob(mariadb_client).refresh(NOW)
+
+    assert _comfort_days(mariadb_client)[TODAY].day_kind == "quiet"
+
+
+def test_a_day_held_at_the_target_with_the_heating_never_on_is_quiet(
+    mariadb_client: MariaDBClient,
+) -> None:
+    # Given two hours held at home with the room at 17.0 on a mild day, so the
+    # heating never came on
     _seed_stepped_comfort(mariadb_client, TODAY - timedelta(days=1), 17.0)
     _seed_quiet_day(mariadb_client, TODAY, on=False)
 
     ComfortDayJob(mariadb_client).refresh(NOW)
 
+    assert _comfort_days(mariadb_client)[TODAY].day_kind == "quiet"
+
+
+def test_held_time_with_no_room_reading_does_not_make_a_quiet_day(
+    mariadb_client: MariaDBClient,
+) -> None:
+    # Given 17.0, and today two hours held at home with no room reading
+    _seed_stepped_comfort(mariadb_client, TODAY - timedelta(days=1), 17.0)
+    _seed_held_at_home(mariadb_client, _at(TODAY, HELD), room=None)
+
+    ComfortDayJob(mariadb_client).refresh(NOW)
+
+    assert _comfort_days(mariadb_client)[TODAY].day_kind is None
+
+
+def test_only_the_held_time_with_the_room_near_the_target_counts(
+    mariadb_client: MariaDBClient,
+) -> None:
+    # Given 17.0, and today an hour held at home with the room at 17.0, then an
+    # hour with it at 17.6
+    _seed_stepped_comfort(mariadb_client, TODAY - timedelta(days=1), 17.0)
+    _seed_held_at_home(mariadb_client, _at(TODAY, HELD), room=17.0, minutes=60)
+    _seed_held_at_home(
+        mariadb_client, _at(TODAY, HELD + timedelta(hours=1)), room=17.6, minutes=60
+    )
+
+    ComfortDayJob(mariadb_client).refresh(NOW)
+
+    # Then only an hour counts: not quiet
     assert _comfort_days(mariadb_client)[TODAY].day_kind is None
 
 
@@ -892,28 +976,6 @@ def test_a_boost_whose_first_reading_has_no_room_temperature_still_counts(
     ComfortDayJob(mariadb_client).refresh(NOW)
 
     assert _comfort_days(mariadb_client)[TODAY].boost_starts == 1
-
-
-def test_heating_on_only_while_offline_does_not_make_a_quiet_day(
-    mariadb_client: MariaDBClient,
-) -> None:
-    # Given two hours held at home online with the heating off, and the only
-    # heating-on polls from while the thermostat was offline
-    _seed_stepped_comfort(mariadb_client, TODAY - timedelta(days=1), 17.0)
-    _seed_quiet_day(mariadb_client, TODAY, on=False)
-    _seed_polls(
-        mariadb_client,
-        _at(TODAY, timedelta(hours=21)),
-        room=17.0,
-        count=5,
-        target=17.0,
-        on=True,
-        online=False,
-    )
-
-    ComfortDayJob(mariadb_client).refresh(NOW)
-
-    assert _comfort_days(mariadb_client)[TODAY].day_kind is None
 
 
 def test_offline_readings_add_no_minutes_below(mariadb_client: MariaDBClient) -> None:
