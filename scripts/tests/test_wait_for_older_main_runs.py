@@ -147,3 +147,25 @@ def test_it_lists_only_push_runs_of_this_workflow_on_main(tmp_path: Path) -> Non
     asked = (tmp_path / "args").read_text()
     assert "repos/owner/repo/actions/workflows/ci.yml/runs" in asked
     assert "branch=main" in asked and "event=push" in asked
+
+
+def test_an_api_that_keeps_failing_stops_the_publish_at_the_limit(
+    tmp_path: Path,
+) -> None:
+    # Given every API call fails, so it never learns whether older runs finished
+    result = _wait(tmp_path, "FAIL", limit_seconds=0)
+
+    # Then it does not take silence for "all clear": nothing is pushed
+    assert result["code"] == 1, result["output"]
+    assert "API call failed" in result["output"]
+
+
+def test_an_unreadable_api_answer_stops_the_publish_at_the_limit(
+    tmp_path: Path,
+) -> None:
+    # Given the API answers with something that is not a list of runs
+    result = _wait(tmp_path, "<html>rate limited</html>", limit_seconds=0)
+
+    # Then it does not take it for "all clear": nothing is pushed
+    assert result["code"] == 1, result["output"]
+    assert "could not read" in result["output"]

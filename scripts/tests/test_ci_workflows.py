@@ -616,6 +616,13 @@ def test_only_main_pushes_the_latest_image_and_only_when_an_image_input_changed(
     ), "branches no longer publish a dev tag"
 
 
+@pytest.mark.parametrize("job", ["checks", "build"])
+def test_ci_runs_on_github_hosted_arm_runners_not_the_pi(job: str) -> None:
+    # The Pi is production: CI next to live MariaDB risks running it out of memory.
+    # Hosted ARM builds the same linux/arm64 images the Pi runs.
+    assert _workflow(BUILD_FILE)["jobs"][job]["runs-on"] == "ubuntu-24.04-arm"
+
+
 WAIT_STEP = "Wait for older main runs to finish"
 
 
