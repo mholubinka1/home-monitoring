@@ -1,6 +1,6 @@
 name: CI
 
-# Push only, never pull_request: see ADR-0012. Required checks match a PR by its head
+# Push or a manual run, never pull_request: see ADR-0012. Required checks match a PR by its head
 # SHA, so a push satisfies them without running each PR twice; if CI ever returns to the
 # Pi's self-hosted runner, push-only also keeps a fork's code off it. workflow_dispatch
 # ("Run workflow") runs everything and, on main, publishes both images without a code
@@ -334,7 +334,8 @@ jobs:
 
       # main publishes `latest` only when an image input changed. If a main run with an
       # image change fails (tests or push), `latest` stays behind until a later main push
-      # changes an image input: re-run the job once fixed, or push the fix with one.
+      # changes an image input: re-run the job once fixed, push the fix with one, or run
+      # the workflow by hand on main.
       # Hosted runners run main builds in parallel, so an older run's slow push could
       # land after a newer one and leave `latest` on the older image. Publish only once
       # every older main run has finished. A shared concurrency group would not do: it
