@@ -25,7 +25,8 @@ defaults:
 # Pi), one after the other: the quick checks first, so a lint failure stops the run
 # before the much longer test suite starts. CI used to run on the self-hosted runner on
 # the Pi; the disk guards, the gitleaks download clear and the test container sweeps
-# below only matter there, and are kept so going back is a change to `runs-on` alone.
+# below only matter there, and are kept so going back stays small: change `runs-on` back
+# and install `gh` on the Pi, which the main wait step needs (the Pi already has `jq`).
 # See spec chore-ci-hosted-arm-runners.
 jobs:
   checks:

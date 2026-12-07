@@ -169,3 +169,12 @@ def test_an_unreadable_api_answer_stops_the_publish_at_the_limit(
     # Then it does not take it for "all clear": nothing is pushed
     assert result["code"] == 1, result["output"]
     assert "could not read" in result["output"]
+
+
+def test_an_empty_api_answer_stops_the_publish_at_the_limit(tmp_path: Path) -> None:
+    # Given the API call succeeds but answers with nothing at all
+    result = _wait(tmp_path, "", limit_seconds=0)
+
+    # Then it does not take the silence for "all clear": nothing is pushed
+    assert result["code"] == 1, result["output"]
+    assert "could not read" in result["output"]

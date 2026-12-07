@@ -16,7 +16,8 @@ deadline=$((SECONDS + WAIT_LIMIT_SECONDS))
 
 while :; do
   if answer=$(gh api "$runs_url"); then
-    older=$(jq -r --argjson own "$GITHUB_RUN_ID" \
+    # -e: an empty answer gives jq no result, which must fail, not read as "none older".
+    older=$(jq -er --argjson own "$GITHUB_RUN_ID" \
       '[.workflow_runs[] | select(.id < $own and .status != "completed") | .id] | join(" ")' \
       <<<"$answer") || older="unknown (could not read the API answer)"
     if [ -z "$older" ]; then

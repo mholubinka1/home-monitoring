@@ -8,7 +8,7 @@ Both CI jobs (Checks, then Tests and images) run on the self-hosted runner, whic
 
 Both jobs run on GitHub-hosted `ubuntu-24.04-arm` runners, which are free for a public repo. Nothing else about CI changes. The trigger stays push-only. The lanes, required checks ("Checks", "Tests and images"), coverage gate and baseline raise are the same. A main push still publishes `mholubinka1/octopus-app:latest` and `mholubinka1/hive-app:latest`, built natively as linux/arm64 like the Pi, and Watchtower on the Pi still pulls them at 03:00 UTC.
 
-The steps that only matter on the Pi stay in: the disk guards, the gitleaks download clear and the leaked test container sweeps. They do nothing on a fresh VM, and keeping them makes a return to the Pi a one-line change.
+The steps that only matter on the Pi stay in: the disk guards, the gitleaks download clear and the leaked test container sweeps. They do nothing on a fresh VM, and keeping them means a return to the Pi needs only `runs-on` changed back and `gh` installed on the Pi for the wait step (it has `jq`; checked 2026-12-07).
 
 ## User Stories
 
@@ -16,7 +16,7 @@ The steps that only matter on the Pi stay in: the disk guards, the gitleaks down
 2. As the owner, I want a main push to still publish both arm64 `latest` images, so that Watchtower keeps deploying at 03:00 UTC.
 3. As the owner, I want branch pushes to pass the same required checks, lanes, coverage gate and baseline raise, so that nothing about reviewing and merging changes.
 4. As the owner, I want CI to stay push-only, so that PRs don't run twice.
-5. As the owner, I want the Pi-only housekeeping kept, so that switching back to the Pi is a one-line change.
+5. As the owner, I want the Pi-only housekeeping kept, so that switching back to the Pi stays small.
 6. As a maintainer, I want ADR-0012 to say CI is hosted and why push-only stays, so that its security reasoning isn't misread.
 7. As the owner, I want a main run to publish only after every older main run has finished, so that two quick merges don't leave `latest` on the older image.
 
@@ -35,7 +35,7 @@ The change is the CI configuration itself, so the branch push is the test:
 - actionlint and yamllint pass on the changed workflow (pre-commit and the Checks job).
 - On the branch push, both jobs run on `ubuntu-24.04-arm` and go green. The full suite runs, including the MariaDB container tests (passed, not skipped), and the coverage gate passes.
 - This change touches no image input, so the classifier skips the image builds on its own branch push. The classifier judges a branch against its merge-base with main, so the builds are proven on a temporary branch with one extra commit that adds a comment line to `.dockerignore`, an image input. Both images must build there without pushing. The temporary branch is deleted afterwards.
-- The wait script is tested with a fake `gh` on `PATH`, like the disk guard: no older unfinished run exits at once; an older run that finishes on a later poll waits, then exits 0; an older run still unfinished at the limit fails with its run ID in the message; a failed API call is retried; an API that keeps failing, or answers with something unreadable, stops the publish at the limit; newer and completed runs are ignored. Workflow-structure tests pin `runs-on: ubuntu-24.04-arm` on both jobs, and the wait step before the first push step, with the push steps' `if`, a step timeout, and `actions: read` on the job.
+- The wait script is tested with a fake `gh` on `PATH`, like the disk guard: no older unfinished run exits at once; an older run that finishes on a later poll waits, then exits 0; an older run still unfinished at the limit fails with its run ID in the message; a failed API call is retried; an API that keeps failing, or answers with something unreadable or empty, stops the publish at the limit; newer and completed runs are ignored. Workflow-structure tests pin `runs-on: ubuntu-24.04-arm` on both jobs, and the wait step before the first push step, with the push steps' `if`, a step timeout, and `actions: read` on the job.
 - For the same reason, merging this change publishes no image. The first hosted publish is the next main push that changes an image input. A deploy check follows it: both `latest` images are pushed as linux/arm64, then Watchtower's next 03:00 UTC run recreates the changed apps from them.
 
 ## Out of Scope
