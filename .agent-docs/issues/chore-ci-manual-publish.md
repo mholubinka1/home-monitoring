@@ -1,3 +1,5 @@
+> Work complete — PR ready to merge.
+
 # Issues: chore/ci-manual-publish
 
 ## CI can be run by hand to publish the images
