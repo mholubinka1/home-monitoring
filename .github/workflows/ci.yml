@@ -20,12 +20,16 @@ defaults:
   run:
     shell: bash
 
-# Both jobs run on the single self-hosted runner, one after the other: the quick checks
-# first, so a lint failure stops the run before the much longer test suite starts.
+# Both jobs run on GitHub-hosted ARM runners (a fresh VM per job, native arm64 like the
+# Pi), one after the other: the quick checks first, so a lint failure stops the run
+# before the much longer test suite starts. CI used to run on the self-hosted runner on
+# the Pi; the disk guards, the gitleaks download clear and the test container sweeps
+# below only matter there, and are kept so going back is a change to `runs-on` alone.
+# See spec chore-ci-hosted-arm-runners.
 jobs:
   checks:
     name: Checks
-    runs-on: [self-hosted, linux, ARM64]
+    runs-on: ubuntu-24.04-arm
     # What kind of change this push is decides how much of CI it needs: see
     # .github/scripts/classify-changes.sh. Anything it can't judge runs everything.
     outputs:
@@ -195,7 +199,7 @@ jobs:
     needs: checks
     # Skipped for docs-only changes; a skipped job still satisfies a required check.
     if: needs.checks.outputs.lane != 'docs'
-    runs-on: [self-hosted, linux, ARM64]
+    runs-on: ubuntu-24.04-arm
     permissions:
       contents: write
     env:

@@ -1,0 +1,46 @@
+# CI runs on GitHub-hosted ARM runners, not the Pi
+
+## Problem Statement
+
+Both CI jobs (Checks, then Tests and images) run on the self-hosted runner, which is the production Pi. The test suite starts capped MariaDB containers and builds two images on the same machine that runs live MariaDB, hive-app, octopus-app, Grafana and Telegraf. That competes for the Pi's RAM and CPU and risks another out-of-memory event like the one on 2026-11-05. It is the first step of the Pi RAM plan after the session-scoped test database.
+
+## Solution
+
+Both jobs run on GitHub-hosted `ubuntu-24.04-arm` runners, which are free for a public repo. Nothing else about CI changes. The trigger stays push-only. The lanes, required checks ("Checks", "Tests and images"), coverage gate and baseline raise are the same. A main push still publishes `mholubinka1/octopus-app:latest` and `mholubinka1/hive-app:latest`, built natively as linux/arm64 like the Pi, and Watchtower on the Pi still pulls them at 03:00 UTC.
+
+The steps that only matter on the Pi stay in: the disk guards, the gitleaks download clear and the leaked test container sweeps. They do nothing on a fresh VM, and keeping them makes a return to the Pi a one-line change.
+
+## User Stories
+
+1. As the household, I want CI off the Pi, so that tests and image builds never compete with production for memory.
+2. As the owner, I want a main push to still publish both arm64 `latest` images, so that Watchtower keeps deploying at 03:00 UTC.
+3. As the owner, I want branch pushes to pass the same required checks, lanes, coverage gate and baseline raise, so that nothing about reviewing and merging changes.
+4. As the owner, I want CI to stay push-only, so that PRs don't run twice.
+5. As the owner, I want the Pi-only housekeeping kept, so that switching back to the Pi is a one-line change.
+6. As a maintainer, I want ADR-0012 to say CI is hosted and why push-only stays, so that its security reasoning isn't misread.
+
+## Implementation Decisions
+
+- **CI workflow.** In both jobs, `runs-on: [self-hosted, linux, ARM64]` becomes `runs-on: ubuntu-24.04-arm`. The comment above the jobs says they run one after the other on fresh hosted VMs, and that the disk guards, the gitleaks clear and the container sweeps are kept for a return to the Pi. No step is added, removed or reordered.
+- **Images.** Unchanged: the same buildx commands, tags and Docker Hub secrets. Hosted ARM runners build native linux/arm64, which matches the Pi's current images (checked 2026-12-07). The Pi no longer holds a locally built copy after a main run. The README already says a hand-deploy needs `docker compose pull`.
+- **ADR-0012.** Add a dated note: CI now runs on GitHub-hosted runners. Push-only is kept because a branch push satisfies the required checks without running each PR twice. The fork-code security reason applies again only if CI returns to the Pi.
+- **Out of the repo.** The runner stays registered on the Pi for now. Unregistering and removing it is the next step, once the first hosted main run has published both images and Watchtower has pulled them.
+
+## Testing Decisions
+
+The change is the CI configuration itself, so the branch push is the test:
+
+- actionlint and yamllint pass on the changed workflow (pre-commit and the Checks job).
+- On the branch push, both jobs run on `ubuntu-24.04-arm` and go green. The full suite runs, including the MariaDB container tests (passed, not skipped), the coverage gate passes, and both images build without pushing.
+- After merge, the main run pushes both `latest` images. Watchtower's next 03:00 UTC run recreates octopus-app and hive-app from them.
+
+## Out of Scope
+
+- Unregistering or uninstalling the runner from the Pi.
+- The other three repos' CI.
+- The rest of the Pi RAM plan (measuring, zram, InfluxDB and Telegraf limits, container memory limits).
+- Adding a `pull_request` trigger or removing the Pi-only housekeeping.
+
+## Further Notes
+
+- Risks to watch on the branch run: the disk guard's 5 GB threshold on the hosted runner's root disk, and a Docker Hub pull limit on `mariadb:latest` for the test container.
