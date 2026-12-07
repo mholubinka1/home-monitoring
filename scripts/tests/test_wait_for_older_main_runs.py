@@ -59,7 +59,7 @@ def _wait(tmp_path: Path, *answers: str, limit_seconds: int = 30) -> dict[str, A
         "WAIT_LIMIT_SECONDS": str(limit_seconds),
     }
     result = subprocess.run(
-        ["bash", "-eo", "pipefail", str(SCRIPT)],
+        ["bash", str(SCRIPT)],  # as the workflow step runs it
         env=env,
         capture_output=True,
         text=True,

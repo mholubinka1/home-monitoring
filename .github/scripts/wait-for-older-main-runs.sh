@@ -7,7 +7,8 @@
 # Needs GH_TOKEN (with actions: read), GITHUB_REPOSITORY, GITHUB_RUN_ID, WORKFLOW_FILE,
 # POLL_SECONDS and WAIT_LIMIT_SECONDS. Older means a lower run ID; unfinished means any
 # status but `completed`. A failed API call is retried on the next poll. Exits 1 if older
-# runs are still unfinished at the limit, so nothing is pushed.
+# runs are still unfinished at the limit, so nothing is pushed. Only the newest 100 main
+# push runs are listed: an unfinished run older than those is not waited for.
 set -uo pipefail
 
 runs_url="repos/${GITHUB_REPOSITORY}/actions/workflows/${WORKFLOW_FILE}/runs?branch=main&event=push&per_page=100"

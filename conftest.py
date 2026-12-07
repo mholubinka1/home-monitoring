@@ -19,7 +19,8 @@ import pytest
 # Non-secret and hardcoded: the container is throwaway, `--rm`, and uniquely named.
 _ROOT_PASSWORD = "test-root-password"
 
-# CI runs on the Pi itself, which answers Docker slowly under memory pressure.
+# Headroom for a slow Docker daemon: CI used to run on the Pi, which answered slowly
+# under memory pressure, and the tests also run there by hand.
 _DOCKER_COMMAND_TIMEOUT_SECONDS = 60
 
 _MEMORY_CNF = Path(__file__).resolve().parent / "data" / "mariadb" / "memory.cnf"
