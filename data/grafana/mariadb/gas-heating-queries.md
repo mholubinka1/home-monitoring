@@ -20,7 +20,8 @@ One SQL block per panel of the second dashboard, [`data/grafana/gas-heating-dash
 - `${gas_unit}`: `kWh` or `pounds` (default `kWh`), the unit of the Daily Gas panel.
 - `${wake_up}`: text box, default `7`. The hour the waking window starts, in whole hours 0-23 (London time), for the indoor average on the Daily Outdoor Temperature Band.
 - `${bedtime}`: text box, default `23`. The hour the waking window ends (exclusive), in whole hours 0-23, after `${wake_up}`; otherwise the indoor line shows no data.
-- `${gas_billing_period_start}`, `${gas_billing_period_end}`, `${gas_rates_estimated_note}`: hidden, from the latest gas `cost_forecast` row; used only in the predictor's title.
+- `${gas_billing_period_start}`, `${gas_billing_period_end}`: shown at the top of the dashboard (like the electricity dashboard's billing period variables), from the latest gas `cost_forecast` row; also used in the predictor's title.
+- `${gas_rates_estimated_note}`: hidden, from the latest gas `cost_forecast` row; used only in the predictor's title.
 
 ## Schema assumed
 
@@ -653,7 +654,7 @@ ORDER BY time;
 
 ### Gas Billing Period Progress (bar gauge)
 
-The one non-chart panel, mirroring "Billing Period Progress" on the electricity dashboard: the latest gas row of the cost forecast, the cost so far against the projected total. It shows whatever the cost forecast currently computes (its colour thresholds, 60, 80 and 100 pounds, are copied from the electricity panel, so a gas projection near 33 pounds stays green; the bar length is what carries the information); since the heating model was adopted, each remaining day's expected gas comes from the model (the flat average beyond its week, and for every day when there is no usable fit). Its title uses the hidden `gas_billing_period_start`, `gas_billing_period_end` and `gas_rates_estimated_note` variables (the latest gas `cost_forecast` row, refreshing on a time range change like the electricity ones).
+The one non-chart panel, mirroring "Billing Period Progress" on the electricity dashboard: the latest gas row of the cost forecast, the cost so far against the projected total. It shows whatever the cost forecast currently computes (its colour thresholds, 60, 80 and 100 pounds, are copied from the electricity panel, so a gas projection near 33 pounds stays green; the bar length is what carries the information); since the heating model was adopted, each remaining day's expected gas comes from the model (the flat average beyond its week, and for every day when there is no usable fit). Its title uses the `gas_billing_period_start` and `gas_billing_period_end` variables (shown at the top of the dashboard) and the hidden `gas_rates_estimated_note` variable (the latest gas `cost_forecast` row, refreshing on a time range change like the electricity ones).
 
 ```sql
 SELECT actual_cost_to_date AS billing_period_cost_gbp, projected_total_cost AS projected_cost_gbp
