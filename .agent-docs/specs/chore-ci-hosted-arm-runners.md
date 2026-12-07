@@ -24,15 +24,16 @@ The steps that only matter on the Pi stay in: the disk guards, the gitleaks down
 - **CI workflow.** In both jobs, `runs-on: [self-hosted, linux, ARM64]` becomes `runs-on: ubuntu-24.04-arm`. The comment above the jobs says they run one after the other on fresh hosted VMs, and that the disk guards, the gitleaks clear and the container sweeps are kept for a return to the Pi. No step is added, removed or reordered.
 - **Images.** Unchanged: the same buildx commands, tags and Docker Hub secrets. Hosted ARM runners build native linux/arm64, which matches the Pi's current images (checked 2026-12-07). The Pi no longer holds a locally built copy after a main run. The README already says a hand-deploy needs `docker compose pull`.
 - **ADR-0012.** Add a dated note: CI now runs on GitHub-hosted runners. Push-only is kept because a branch push satisfies the required checks without running each PR twice. The fork-code security reason applies again only if CI returns to the Pi.
-- **Out of the repo.** The runner stays registered on the Pi for now. Unregistering and removing it is the next step, once the first hosted main run has published both images and Watchtower has pulled them.
+- **Out of the repo.** The runner stays registered on the Pi for now, as the fallback if a hosted publish fails. Unregistering and removing it is the next step, once the first hosted main run that changes an image input has published and Watchtower has pulled it.
 
 ## Testing Decisions
 
 The change is the CI configuration itself, so the branch push is the test:
 
 - actionlint and yamllint pass on the changed workflow (pre-commit and the Checks job).
-- On the branch push, both jobs run on `ubuntu-24.04-arm` and go green. The full suite runs, including the MariaDB container tests (passed, not skipped), the coverage gate passes, and both images build without pushing.
-- After merge, the main run pushes both `latest` images. Watchtower's next 03:00 UTC run recreates octopus-app and hive-app from them.
+- On the branch push, both jobs run on `ubuntu-24.04-arm` and go green. The full suite runs, including the MariaDB container tests (passed, not skipped), and the coverage gate passes.
+- This change touches no image input, so the classifier skips the image builds on its own branch push. The classifier judges a branch against its merge-base with main, so the builds are proven on a temporary branch with one extra commit that adds a comment line to `.dockerignore`, an image input. Both images must build there without pushing. The temporary branch is deleted afterwards.
+- For the same reason, merging this change publishes no image. The first hosted publish is the next main push that changes an image input. A deploy check follows it: both `latest` images are pushed as linux/arm64, then Watchtower's next 03:00 UTC run recreates the changed apps from them.
 
 ## Out of Scope
 
