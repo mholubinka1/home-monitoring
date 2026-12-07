@@ -29,7 +29,7 @@ while :; do
     echo "::warning::Could not list main runs; trying again in ${POLL_SECONDS}s."
   fi
   if [ "$SECONDS" -ge "$deadline" ]; then
-    echo "::error::Older main runs still unfinished after ${WAIT_LIMIT_SECONDS}s: ${older}. Nothing was pushed; re-run this job once they finish."
+    echo "::error::Older main runs still unfinished after ${WAIT_LIMIT_SECONDS}s: ${older}. Nothing was pushed. Re-run this job once they finish, unless a newer main run has published since: a re-run would push this older image over it."
     exit 1
   fi
   sleep "$POLL_SECONDS"
