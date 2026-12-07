@@ -2863,7 +2863,7 @@
           "uid": "${DS_MYSQL}"
         },
         "definition": "SELECT DATE_FORMAT(billing_period_start, '%Y-%m-%d') AS billing_period_start\nFROM cost_forecast WHERE energy = 'G' ORDER BY computed_at DESC LIMIT 1;",
-        "hide": 2,
+        "hide": 0,
         "includeAll": false,
         "label": "Gas billing period start",
         "multi": false,
@@ -2883,7 +2883,7 @@
           "uid": "${DS_MYSQL}"
         },
         "definition": "SELECT DATE_FORMAT(billing_period_end, '%Y-%m-%d') AS billing_period_end\nFROM cost_forecast WHERE energy = 'G' ORDER BY computed_at DESC LIMIT 1;",
-        "hide": 2,
+        "hide": 0,
         "includeAll": false,
         "label": "Gas billing period end",
         "multi": false,
