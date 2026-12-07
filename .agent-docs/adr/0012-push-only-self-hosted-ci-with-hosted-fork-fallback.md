@@ -15,3 +15,7 @@ The alternative — keeping `pull_request` on a hosted job and relying solely on
 ## Note (2026-12-07): CI runs on GitHub-hosted runners
 
 Both CI jobs now run on GitHub-hosted `ubuntu-24.04-arm` runners, not the self-hosted runner on the Pi ([chore-ci-hosted-arm-runners](../specs/chore-ci-hosted-arm-runners.md)). The trigger stays push-only. A branch push already satisfies the required checks on a PR, and adding `pull_request` would run every PR twice. The fork-code security reason above applies again only if CI returns to the Pi.
+
+## Note (2026-12-07): a manual trigger
+
+CI can also be started by hand (`workflow_dispatch`), so the images can be published without a code change ([chore-ci-manual-publish](../specs/chore-ci-manual-publish.md)). This keeps the push-only reasoning: only someone with write access can start a manual run, and it runs the repo's own code from the chosen branch, never a fork's. `pull_request` stays absent.

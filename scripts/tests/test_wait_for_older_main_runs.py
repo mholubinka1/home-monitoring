@@ -141,12 +141,15 @@ def test_a_newer_main_run_does_not_hold_the_publish(tmp_path: Path) -> None:
     assert "501" not in result["output"]
 
 
-def test_it_lists_only_push_runs_of_this_workflow_on_main(tmp_path: Path) -> None:
+def test_it_lists_every_run_of_this_workflow_on_main_push_or_manual(
+    tmp_path: Path,
+) -> None:
     _wait(tmp_path, _runs((OWN_RUN_ID, "in_progress")))
 
     asked = (tmp_path / "args").read_text()
     assert "repos/owner/repo/actions/workflows/ci.yml/runs" in asked
-    assert "branch=main" in asked and "event=push" in asked
+    assert "branch=main" in asked
+    assert "event=" not in asked, "a manual main run publishes too"
 
 
 def test_an_api_that_keeps_failing_stops_the_publish_at_the_limit(

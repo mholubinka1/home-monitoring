@@ -2,11 +2,14 @@ name: CI
 
 # Push only, never pull_request: see ADR-0012. Required checks match a PR by its head
 # SHA, so a push satisfies them without running each PR twice; if CI ever returns to the
-# Pi's self-hosted runner, push-only also keeps a fork's code off it.
+# Pi's self-hosted runner, push-only also keeps a fork's code off it. workflow_dispatch
+# ("Run workflow") runs everything and, on main, publishes both images without a code
+# change; only someone with write access can start it.
 on:
   push:
     branches:
       - '**'
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -337,7 +340,9 @@ jobs:
       # every older main run has finished. A shared concurrency group would not do: it
       # keeps one waiting run, so a third quick merge would cancel the middle run's image.
       - name: Wait for older main runs to finish
-        if: success() && needs.checks.outputs.images == 'true' && github.ref == 'refs/heads/main' && github.event_name == 'push'
+        if: >-
+          success() && needs.checks.outputs.images == 'true' && github.ref == 'refs/heads/main' &&
+          (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
         timeout-minutes: 35
         env:
           GH_TOKEN: ${{ github.token }}
@@ -347,7 +352,9 @@ jobs:
         run: bash .github/scripts/wait-for-older-main-runs.sh
 
       - name: Push the octopus-app image
-        if: success() && needs.checks.outputs.images == 'true' && github.ref == 'refs/heads/main' && github.event_name == 'push'
+        if: >-
+          success() && needs.checks.outputs.images == 'true' && github.ref == 'refs/heads/main' &&
+          (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
         uses: nick-fields/retry@v4
         env:
           DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
@@ -371,7 +378,9 @@ jobs:
             docker buildx build --push --tag "$TAG" -f deployments/octopus-app/Dockerfile .
 
       - name: Push the hive-app image
-        if: success() && needs.checks.outputs.images == 'true' && github.ref == 'refs/heads/main' && github.event_name == 'push'
+        if: >-
+          success() && needs.checks.outputs.images == 'true' && github.ref == 'refs/heads/main' &&
+          (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
         uses: nick-fields/retry@v4
         env:
           DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}

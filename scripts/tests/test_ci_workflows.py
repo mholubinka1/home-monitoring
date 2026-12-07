@@ -587,6 +587,18 @@ def test_code_changes_run_the_full_test_suite() -> None:
 ON_MAIN = "github.ref == 'refs/heads/main'"
 IMAGES_CHANGED = "needs.checks.outputs.images == 'true'"
 PUSH_STEPS = ["Push the octopus-app image", "Push the hive-app image"]
+# A push, or a run started by hand ("Run workflow"), publishes from main.
+PUBLISHING_EVENT = (
+    "(github.event_name == 'push' || github.event_name == 'workflow_dispatch')"
+)
+
+
+def test_ci_runs_on_push_or_by_hand_but_never_for_pull_requests() -> None:
+    # PyYAML reads the bare key `on` as True.
+    triggers = _workflow(BUILD_FILE)[True]
+
+    assert set(triggers) == {"push", "workflow_dispatch"}
+    assert triggers["workflow_dispatch"] is None, "the manual run takes no inputs"
 
 
 def test_branches_build_both_images_without_logging_in_or_pushing() -> None:
@@ -609,7 +621,7 @@ def test_only_main_pushes_the_latest_image_and_only_when_an_image_input_changed(
     step = _step(BUILD_FILE, BUILD_JOB, name)
 
     assert step.get("if") == (
-        f"success() && {IMAGES_CHANGED} && {ON_MAIN} && github.event_name == 'push'"
+        f"success() && {IMAGES_CHANGED} && {ON_MAIN} && {PUBLISHING_EVENT}"
     )
     assert step["env"]["TAG"].endswith(
         ":latest"
@@ -634,7 +646,7 @@ def test_main_waits_for_older_main_runs_before_its_first_push() -> None:
 
     assert _index_of(steps, WAIT_STEP) < min(_index_of(steps, n) for n in PUSH_STEPS)
     assert wait.get("if") == (
-        f"success() && {IMAGES_CHANGED} && {ON_MAIN} && github.event_name == 'push'"
+        f"success() && {IMAGES_CHANGED} && {ON_MAIN} && {PUBLISHING_EVENT}"
     ), "wait exactly when the push steps will run"
     assert "wait-for-older-main-runs.sh" in wait["run"]
     assert wait["env"]["GH_TOKEN"] == "${{ github.token }}"

@@ -70,7 +70,9 @@ class _Repo:
             self.write(path, f"changed {path}\n")
         self.commit("change")
 
-    def classify(self, ref_name: str, before: str = "") -> dict[str, str]:
+    def classify(
+        self, ref_name: str, before: str = "", event: str = "push"
+    ) -> dict[str, str]:
         output = self.root.parent / "github_output"
         output.write_text("")
         subprocess.run(
@@ -79,6 +81,7 @@ class _Repo:
             env={
                 **_without_outer_git(),
                 "GITHUB_REF_NAME": ref_name,
+                "GITHUB_EVENT_NAME": event,
                 "GITHUB_OUTPUT": str(output),
                 "PUSH_BEFORE": before,
             },
@@ -332,3 +335,26 @@ def test_changing_the_link_check_config_checks_every_markdown_file(repo: _Repo) 
     repo.change(".markdown-link-check.json")
 
     assert repo.classify("feature")["changed_md"].split() == ["README.md"]
+
+
+def test_a_manual_run_on_main_runs_everything_after_a_docs_merge(repo: _Repo) -> None:
+    repo.branch("feature")
+    repo.change("README.md")
+    repo._git("checkout", "main")
+    repo._git("merge", "--no-ff", "-m", "merge docs", "feature")
+
+    result = repo.classify("main", event="workflow_dispatch")
+
+    assert result["lane"] == "code"
+    assert result["images"] == "true"
+    assert "README.md" in result["changed_md"].split()
+
+
+def test_a_manual_run_on_a_docs_branch_runs_everything(repo: _Repo) -> None:
+    repo.branch("feature")
+    repo.change("docs/guide.md")
+
+    result = repo.classify("feature", event="workflow_dispatch")
+
+    assert result["lane"] == "code"
+    assert result["images"] == "true"

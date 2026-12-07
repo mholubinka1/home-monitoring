@@ -11,14 +11,13 @@
 #   images=true|false       something that goes into an app image changed
 #   changed_md=<paths>      space-separated changed Markdown files that still exist;
 #                           every Markdown file if anything was deleted or moved
-# If the diff can't be worked out, it says code and images and lists every Markdown
-# file: the full run.
+# A manual run (workflow_dispatch), or one where the diff can't be worked out, says
+# code and images and lists every Markdown file: the full run.
 set -uo pipefail
 
 output="${GITHUB_OUTPUT:-/dev/stdout}"
 
-full_run() {
-  echo "::warning::Could not work out what changed ($1); running everything."
+write_full_run() {
   {
     echo "lane=code"
     echo "images=true"
@@ -26,6 +25,16 @@ full_run() {
   } >>"$output"
   exit 0
 }
+
+full_run() {
+  echo "::warning::Could not work out what changed ($1); running everything."
+  write_full_run
+}
+
+if [ "${GITHUB_EVENT_NAME:-}" = "workflow_dispatch" ]; then
+  echo "::notice::Manual run; running everything."
+  write_full_run
+fi
 
 if [ "${GITHUB_REF_NAME:-}" = "main" ]; then
   # A push can carry several commits (a rebase-merge, a direct push): judge them all,
