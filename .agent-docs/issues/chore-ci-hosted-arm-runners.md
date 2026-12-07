@@ -1,3 +1,5 @@
+> Work complete — PR ready to merge.
+
 # Issues: chore/ci-hosted-arm-runners
 
 ## CI runs on GitHub-hosted ARM runners
