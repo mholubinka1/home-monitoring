@@ -339,7 +339,7 @@ def test_changing_the_link_check_config_checks_every_markdown_file(repo: _Repo) 
 
 def test_a_manual_run_on_main_runs_everything_after_a_docs_merge(repo: _Repo) -> None:
     repo.branch("feature")
-    repo.change("README.md")
+    repo.change("docs/guide.md")
     repo._git("checkout", "main")
     repo._git("merge", "--no-ff", "-m", "merge docs", "feature")
 
@@ -347,7 +347,8 @@ def test_a_manual_run_on_main_runs_everything_after_a_docs_merge(repo: _Repo) ->
 
     assert result["lane"] == "code"
     assert result["images"] == "true"
-    assert "README.md" in result["changed_md"].split()
+    # README.md is untouched: a manual run still link-checks every Markdown file.
+    assert result["changed_md"] == "README.md docs/guide.md"
 
 
 def test_a_manual_run_on_a_docs_branch_runs_everything(repo: _Repo) -> None:
@@ -358,3 +359,4 @@ def test_a_manual_run_on_a_docs_branch_runs_everything(repo: _Repo) -> None:
 
     assert result["lane"] == "code"
     assert result["images"] == "true"
+    assert result["changed_md"] == "README.md docs/guide.md"
