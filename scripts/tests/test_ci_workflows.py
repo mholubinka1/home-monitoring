@@ -616,6 +616,28 @@ def test_only_main_pushes_the_latest_image_and_only_when_an_image_input_changed(
     ), "branches no longer publish a dev tag"
 
 
+WAIT_STEP = "Wait for older main runs to finish"
+
+
+def test_main_waits_for_older_main_runs_before_its_first_push() -> None:
+    # Hosted runners run main builds in parallel: an older run's slow push must not
+    # land after a newer one and leave `latest` on the older image.
+    steps = _steps(BUILD_FILE, BUILD_JOB)
+    wait = steps[_index_of(steps, WAIT_STEP)]
+
+    assert _index_of(steps, WAIT_STEP) < min(_index_of(steps, n) for n in PUSH_STEPS)
+    assert wait.get("if") == (
+        f"success() && {IMAGES_CHANGED} && {ON_MAIN} && github.event_name == 'push'"
+    ), "wait exactly when the push steps will run"
+    assert "wait-for-older-main-runs.sh" in wait["run"]
+    assert wait["env"]["GH_TOKEN"] == "${{ github.token }}"
+    assert (
+        int(wait["env"]["WAIT_LIMIT_SECONDS"]) < int(wait["timeout-minutes"]) * 60
+    ), "the step timeout must outlast the script's own limit"
+    permissions = _workflow(BUILD_FILE)["jobs"][BUILD_JOB]["permissions"]
+    assert permissions.get("actions") == "read", "listing runs needs actions: read"
+
+
 def test_no_other_step_touches_docker_hub() -> None:
     steps = _steps(BUILD_FILE, BUILD_JOB)
     pushing = [
