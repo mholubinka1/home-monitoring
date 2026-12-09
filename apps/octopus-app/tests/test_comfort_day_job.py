@@ -77,8 +77,10 @@ def _seed_stepped_comfort(  # pylint: disable=too-many-arguments
     quiet_count: int = 0,
     raised_at: datetime | None = None,
     day_kind: str | None = None,
+    window_opened_on: date | None = None,
 ) -> None:
-    """A comfort_day row for `day`, settled by the stepped rule."""
+    """A comfort_day row for `day`, settled by the stepped rule, with the Raise
+    Window opened on `window_opened_on` still open at its end."""
     client.write_comfort_days(
         [
             ComfortDayRecord(
@@ -91,6 +93,7 @@ def _seed_stepped_comfort(  # pylint: disable=too-many-arguments
                 raised_at=raised_at,
                 day_kind=day_kind,
                 quiet_count=quiet_count,
+                window_opened_on=window_opened_on,
             )
         ]
     )
@@ -503,52 +506,171 @@ def _seed_held_boost(
     _seed_polls(client, _at(day, at), room=room, count=3, boost=True)
 
 
-def test_a_held_boost_raises_the_day_and_the_next_day_starts_raised(
+MONDAY = date(2026, 11, 9)
+TUESDAY = date(2026, 11, 10)
+WEDNESDAY = date(2026, 11, 11)
+THURSDAY = TODAY
+
+
+def test_a_first_held_boost_opens_a_raise_window_and_does_not_raise(
     mariadb_client: MariaDBClient,
 ) -> None:
-    # Given today holds 17.0, and a boost starts in the window at a room of 16.7
-    # with Hive's target at 17.0 just before it
-    _seed_stored_comfort(mariadb_client, TODAY - timedelta(days=1), 17.0)
-    _seed_held_boost(mariadb_client, TODAY)
-    job = ComfortDayJob(mariadb_client)
+    # Given 17.0 and no Raise Window open, and a Held Boost on Monday at 19:00
+    _seed_stepped_comfort(mariadb_client, MONDAY - timedelta(days=1), 17.0)
+    _seed_held_boost(mariadb_client, MONDAY)
+    _seed_polls(mariadb_client, _at(TUESDAY, timedelta(hours=8)), room=17.0)
 
-    # When the job runs today, and again tomorrow morning
-    job.refresh(NOW)
-    tomorrow = TODAY + timedelta(days=1)
-    _seed_polls(mariadb_client, _at(tomorrow, timedelta(hours=8)), room=18.0)
-    job.refresh(datetime(2026, 11, 13, 9, 0, tzinfo=UTC))
+    # When the job runs on Tuesday morning
+    ComfortDayJob(mariadb_client).refresh(datetime(2026, 11, 10, 9, 0, tzinfo=UTC))
 
-    # Then today was raised at the boost, and tomorrow starts at 17.5
+    # Then Monday is not raised but opens a window, and Tuesday starts at 17.0
     days = _comfort_days(mariadb_client)
-    assert days[TODAY].comfort_temp == 17.0
-    assert days[TODAY].raised_at == _at(TODAY, HELD)
-    assert days[TODAY].day_kind == "held_boost"
-    assert days[TODAY].quiet_count == 0
-    assert days[tomorrow].comfort_temp == 17.5
+    assert days[MONDAY].raised_at is None
+    assert days[MONDAY].day_kind == "held_boost"
+    assert days[MONDAY].window_opened_on == MONDAY
+    assert days[MONDAY].quiet_count == 0
+    assert days[TUESDAY].comfort_temp == 17.0
 
 
-def test_a_second_held_boost_the_same_day_does_not_raise_again(
+def test_a_held_boost_on_the_third_day_of_a_raise_window_raises(
     mariadb_client: MariaDBClient,
 ) -> None:
-    # Given a Held Boost at 19:00 against 17.0, and another at 21:00 once Hive
-    # holds the raised 17.5
-    _seed_stored_comfort(mariadb_client, TODAY - timedelta(days=1), 17.0)
-    _seed_held_boost(mariadb_client, TODAY)
+    # Given 17.0 and a Raise Window opened on Monday, still open at the end of
+    # Tuesday, and a Held Boost on Wednesday at 19:00
+    _seed_stepped_comfort(mariadb_client, TUESDAY, 17.0, window_opened_on=MONDAY)
+    _seed_held_boost(mariadb_client, WEDNESDAY)
+    _seed_polls(mariadb_client, _at(THURSDAY, timedelta(hours=8)), room=17.0)
+
+    # When the job runs on Thursday
+    ComfortDayJob(mariadb_client).refresh(NOW)
+
+    # Then Wednesday is raised at the boost and closes the window, and Thursday
+    # starts at 17.5
+    days = _comfort_days(mariadb_client)
+    assert days[WEDNESDAY].raised_at == _at(WEDNESDAY, HELD)
+    assert days[WEDNESDAY].day_kind == "raised"
+    assert days[WEDNESDAY].window_opened_on is None
+    assert days[THURSDAY].comfort_temp == 17.5
+
+
+def test_a_raise_window_counts_calendar_days_across_a_day_with_no_row(
+    mariadb_client: MariaDBClient,
+) -> None:
+    # Given 17.0 and a Raise Window opened on Monday, no polls (so no row) on
+    # Tuesday, and a Held Boost on Wednesday at 19:00
+    _seed_stepped_comfort(mariadb_client, MONDAY, 17.0, window_opened_on=MONDAY)
+    _seed_held_boost(mariadb_client, WEDNESDAY)
+
+    # When the job runs on Thursday
+    ComfortDayJob(mariadb_client).refresh(NOW)
+
+    # Then Wednesday is still inside the window and raises
+    days = _comfort_days(mariadb_client)
+    assert TUESDAY not in days
+    assert days[WEDNESDAY].raised_at == _at(WEDNESDAY, HELD)
+
+
+def test_a_held_boost_after_the_raise_window_runs_out_opens_a_new_one(
+    mariadb_client: MariaDBClient,
+) -> None:
+    # Given 17.0 and a Raise Window opened on Monday, still open at the end of
+    # Wednesday, and a Held Boost on Thursday at 19:00
+    _seed_stepped_comfort(mariadb_client, WEDNESDAY, 17.0, window_opened_on=MONDAY)
+    _seed_held_boost(mariadb_client, THURSDAY)
+
+    # When the job runs on Thursday
+    ComfortDayJob(mariadb_client).refresh(NOW)
+
+    # Then Thursday is not raised and opens a new window
+    thursday = _comfort_days(mariadb_client)[THURSDAY]
+    assert thursday.raised_at is None
+    assert thursday.window_opened_on == THURSDAY
+
+
+def test_two_held_boosts_on_one_day_raise_at_the_second(
+    mariadb_client: MariaDBClient,
+) -> None:
+    # Given 17.0 and no Raise Window open, and Held Boosts on Monday at 07:30 and
+    # 19:00
+    _seed_stepped_comfort(mariadb_client, MONDAY - timedelta(days=1), 17.0)
+    _seed_held_boost(mariadb_client, MONDAY, at=timedelta(hours=7, minutes=30))
+    _seed_held_boost(mariadb_client, MONDAY)
+    _seed_polls(mariadb_client, _at(TUESDAY, timedelta(hours=8)), room=17.0)
+
+    # When the job runs on Tuesday morning
+    ComfortDayJob(mariadb_client).refresh(datetime(2026, 11, 10, 9, 0, tzinfo=UTC))
+
+    # Then Monday is raised at 19:00, and Tuesday starts at 17.5
+    days = _comfort_days(mariadb_client)
+    assert days[MONDAY].raised_at == _at(MONDAY, HELD)
+    assert days[TUESDAY].comfort_temp == 17.5
+
+
+def test_a_held_boost_after_the_days_raise_opens_a_fresh_window_but_cannot_raise(
+    mariadb_client: MariaDBClient,
+) -> None:
+    # Given 17.0 and no Raise Window open, Held Boosts on Monday at 08:00 and
+    # 12:00 against 17.0, then at 19:00 and 21:00 with Hive holding the raised 17.5
+    _seed_stepped_comfort(mariadb_client, MONDAY - timedelta(days=1), 17.0)
+    _seed_held_boost(mariadb_client, MONDAY, at=timedelta(hours=8))
+    _seed_held_boost(mariadb_client, MONDAY, at=timedelta(hours=12))
+    _seed_held_boost(mariadb_client, MONDAY, comfort=17.5, room=17.2)
     _seed_held_boost(
-        mariadb_client, TODAY, comfort=17.5, room=17.2, at=timedelta(hours=21)
+        mariadb_client, MONDAY, comfort=17.5, room=17.2, at=timedelta(hours=21)
     )
-    job = ComfortDayJob(mariadb_client)
+    _seed_polls(mariadb_client, _at(TUESDAY, timedelta(hours=8)), room=17.5)
+
+    # When the job runs on Tuesday morning
+    ComfortDayJob(mariadb_client).refresh(datetime(2026, 11, 10, 9, 0, tzinfo=UTC))
+
+    # Then Monday is raised once, at 12:00, with a fresh window open, and Tuesday
+    # starts at 17.5
+    days = _comfort_days(mariadb_client)
+    assert days[MONDAY].raised_at == _at(MONDAY, timedelta(hours=12))
+    assert days[MONDAY].window_opened_on == MONDAY
+    assert days[TUESDAY].comfort_temp == 17.5
+
+
+def test_a_raise_the_day_before_under_the_old_rule_opens_no_window(
+    mariadb_client: MariaDBClient,
+) -> None:
+    # Given yesterday settled under the old rule with a raise, and one Held Boost
+    # today at 17.5
+    _seed_stepped_comfort(
+        mariadb_client,
+        TODAY - timedelta(days=1),
+        17.0,
+        raised_at=_at(TODAY - timedelta(days=1), HELD),
+        day_kind="held_boost",
+    )
+    _seed_held_boost(mariadb_client, TODAY, comfort=17.5, room=17.2)
+
+    ComfortDayJob(mariadb_client).refresh(NOW)
+
+    # Then today is not raised and opens its own window
+    today = _comfort_days(mariadb_client)[TODAY]
+    assert today.raised_at is None
+    assert today.window_opened_on == TODAY
+
+
+def test_a_single_held_boost_resets_the_quiet_day_count(
+    mariadb_client: MariaDBClient,
+) -> None:
+    # Given 17.0 with two Quiet Days counted, and one Held Boost today
+    _seed_stepped_comfort(
+        mariadb_client, TODAY - timedelta(days=1), 17.0, quiet_count=2
+    )
+    _seed_held_boost(mariadb_client, TODAY)
+    tomorrow = TODAY + timedelta(days=1)
+    _seed_polls(mariadb_client, _at(tomorrow, timedelta(hours=8)), room=17.0)
 
     # When the job runs today, and again tomorrow morning
-    job.refresh(datetime(2026, 11, 12, 22, 0, tzinfo=UTC))
-    tomorrow = TODAY + timedelta(days=1)
-    _seed_polls(mariadb_client, _at(tomorrow, timedelta(hours=8)), room=18.0)
-    job.refresh(datetime(2026, 11, 13, 9, 0, tzinfo=UTC))
+    ComfortDayJob(mariadb_client).refresh(datetime(2026, 11, 13, 9, 0, tzinfo=UTC))
 
-    # Then today was raised once, at the first, and tomorrow starts at 17.5
+    # Then today's count is 0, and tomorrow starts at 17.0
     days = _comfort_days(mariadb_client)
-    assert days[TODAY].raised_at == _at(TODAY, HELD)
-    assert days[tomorrow].comfort_temp == 17.5
+    assert days[TODAY].quiet_count == 0
+    assert days[tomorrow].comfort_temp == 17.0
 
 
 def test_a_boost_with_the_room_more_than_half_a_degree_below_is_not_held(
@@ -565,7 +687,7 @@ def test_a_boost_with_the_room_more_than_half_a_degree_below_is_not_held(
 
     # Then it is not held, and the count is unchanged
     today = _comfort_days(mariadb_client)[TODAY]
-    assert today.raised_at is None
+    assert today.window_opened_on is None
     assert today.day_kind is None
     assert today.quiet_count == 2
 
@@ -580,7 +702,9 @@ def test_a_boost_outside_the_comfort_window_is_not_held(
 
     ComfortDayJob(mariadb_client).refresh(NOW)
 
-    assert _comfort_days(mariadb_client)[TODAY].raised_at is None
+    today = _comfort_days(mariadb_client)[TODAY]
+    assert today.window_opened_on is None
+    assert today.day_kind is None
 
 
 def test_a_boost_while_hive_holds_another_target_is_not_held(
@@ -600,12 +724,20 @@ def test_a_boost_while_hive_holds_another_target_is_not_held(
 
     ComfortDayJob(mariadb_client).refresh(NOW)
 
-    assert _comfort_days(mariadb_client)[TODAY].raised_at is None
+    today = _comfort_days(mariadb_client)[TODAY]
+    assert today.window_opened_on is None
+    assert today.day_kind is None
 
 
 def test_there_is_no_ceiling_on_a_raise(mariadb_client: MariaDBClient) -> None:
-    # Given today holds 20.0 and a Held Boost at a room of 19.8
-    _seed_stepped_comfort(mariadb_client, TODAY - timedelta(days=1), 20.0)
+    # Given today holds 20.0 with a Raise Window open, and a Held Boost at a room
+    # of 19.8
+    _seed_stepped_comfort(
+        mariadb_client,
+        TODAY - timedelta(days=1),
+        20.0,
+        window_opened_on=TODAY - timedelta(days=1),
+    )
     _seed_held_boost(mariadb_client, TODAY, comfort=20.0, room=19.8)
     job = ComfortDayJob(mariadb_client)
 
@@ -625,8 +757,13 @@ def test_minutes_below_follow_the_value_in_force_after_a_raise(
     # Given the 18:00 and 19:00 hours are counted, Hive holds 17.0 with the room at
     # 17.0 from 18:50, a Held Boost at 19:00 at a room of 16.7 for three polls,
     # then the room at 16.9 for five polls from 19:10, 17.2 for five from 19:20
-    # and exactly 17.0 at 19:30
-    _seed_stored_comfort(mariadb_client, TODAY - timedelta(days=1), 17.0)
+    # and exactly 17.0 at 19:30, with a Raise Window open so the boost raises
+    _seed_stepped_comfort(
+        mariadb_client,
+        TODAY - timedelta(days=1),
+        17.0,
+        window_opened_on=TODAY - timedelta(days=1),
+    )
     last_week = TODAY - timedelta(days=7)
     _seed_heating_hour(mariadb_client, _at(last_week))
     _seed_heating_hour(mariadb_client, _at(last_week, HELD))
@@ -957,7 +1094,9 @@ def test_a_boost_after_an_offline_poll_is_not_held(
 
     ComfortDayJob(mariadb_client).refresh(NOW)
 
-    assert _comfort_days(mariadb_client)[TODAY].raised_at is None
+    today = _comfort_days(mariadb_client)[TODAY]
+    assert today.window_opened_on is None
+    assert today.day_kind is None
 
 
 def test_a_boost_whose_first_reading_has_no_room_temperature_still_counts(
@@ -1020,7 +1159,7 @@ def test_a_boost_with_the_room_at_the_comfort_temperature_is_held(
 
     # Then it is held: 17.0 is too cold even when the room reads 17.0
     today = _comfort_days(mariadb_client)[TODAY]
-    assert today.raised_at == _at(TODAY, HELD)
+    assert today.window_opened_on == TODAY
     assert today.day_kind == "held_boost"
 
 
@@ -1034,7 +1173,7 @@ def test_a_boost_with_the_room_above_the_comfort_temperature_is_held(
     ComfortDayJob(mariadb_client).refresh(NOW)
 
     # Then it is held: there is no upper limit
-    assert _comfort_days(mariadb_client)[TODAY].raised_at == _at(TODAY, HELD)
+    assert _comfort_days(mariadb_client)[TODAY].window_opened_on == TODAY
 
 
 def test_a_boost_just_below_the_comfort_temperature_is_held(
@@ -1046,7 +1185,7 @@ def test_a_boost_just_below_the_comfort_temperature_is_held(
 
     ComfortDayJob(mariadb_client).refresh(NOW)
 
-    assert _comfort_days(mariadb_client)[TODAY].raised_at == _at(TODAY, HELD)
+    assert _comfort_days(mariadb_client)[TODAY].window_opened_on == TODAY
 
 
 def test_a_boost_exactly_half_a_degree_below_is_held(
@@ -1058,7 +1197,7 @@ def test_a_boost_exactly_half_a_degree_below_is_held(
 
     ComfortDayJob(mariadb_client).refresh(NOW)
 
-    assert _comfort_days(mariadb_client)[TODAY].raised_at == _at(TODAY, HELD)
+    assert _comfort_days(mariadb_client)[TODAY].window_opened_on == TODAY
 
 
 def test_a_reading_within_half_a_degree_adds_no_minutes_below(
@@ -1097,33 +1236,32 @@ def _saturday(hour: int, minute: int) -> datetime:
     return datetime(2026, 11, 14, hour, minute, tzinfo=UTC)
 
 
-def test_a_held_boost_after_midnight_raises_the_evening_before(
+def test_a_second_held_boost_after_midnight_raises_the_evening_before(
     mariadb_client: MariaDBClient,
 ) -> None:
-    # Given Thursday's stored 17.0, a poll on Friday, Hive holding 17.0 just after
-    # midnight, a boost at 00:15 on Saturday with the room at 16.8, and a poll on
-    # Saturday morning
+    # Given Thursday's stored 17.0 with no Raise Window open, a Held Boost on
+    # Friday at 19:00 that opens one, a second at 00:15 on Saturday inside
+    # Friday's Comfort Window, and a poll on Saturday morning
     _seed_stepped_comfort(mariadb_client, TODAY, 17.0)
-    _seed_polls(mariadb_client, _at(FRIDAY), room=17.0)
+    _seed_held_boost(mariadb_client, FRIDAY)
     _seed_held_boost(mariadb_client, SATURDAY, room=16.8, at=timedelta(minutes=15))
     _seed_polls(mariadb_client, _at(SATURDAY, timedelta(hours=8)), room=17.0)
 
     # When the job runs after 00:30
     ComfortDayJob(mariadb_client).refresh(_saturday(1, 5))
 
-    # Then Friday is raised at the boost, and Saturday starts at 17.5
+    # Then Friday is raised at 00:15, and Saturday starts at 17.5
     days = _comfort_days(mariadb_client)
     assert days[FRIDAY].raised_at == _at(SATURDAY, timedelta(minutes=15))
-    assert days[FRIDAY].day_kind == "held_boost"
     assert days[SATURDAY].comfort_temp == 17.5
 
 
 def test_the_evening_before_settles_only_after_its_window_closes(
     mariadb_client: MariaDBClient,
 ) -> None:
-    # Given Friday's row was written at 00:04 on Saturday, before its window
-    # closed at 00:30
-    _seed_stepped_comfort(mariadb_client, TODAY, 17.0)
+    # Given a Raise Window opened on Thursday, and Friday's row was written at
+    # 00:04 on Saturday, before its window closed at 00:30
+    _seed_stepped_comfort(mariadb_client, TODAY, 17.0, window_opened_on=TODAY)
     _seed_polls(mariadb_client, _at(FRIDAY), room=17.0)
     job = ComfortDayJob(mariadb_client)
     job.refresh(_saturday(0, 4))
@@ -1280,8 +1418,9 @@ def test_readings_in_yesterdays_tail_compare_with_yesterdays_value_in_force(
 ) -> None:
     # Given the 00:00 hour is counted, Friday at 17.0, a reading of 16.8 at 00:01 on
     # Saturday, then Hive holding 17.0 and a Held Boost at 00:15 with the room at
-    # 16.8 for three polls (Friday rises to 17.5 from 00:15)
-    _seed_stepped_comfort(mariadb_client, TODAY, 17.0)
+    # 16.8 for three polls (Friday rises to 17.5 from 00:15, a Raise Window being
+    # open since Thursday)
+    _seed_stepped_comfort(mariadb_client, TODAY, 17.0, window_opened_on=TODAY)
     _seed_heating_hour(mariadb_client, _at(TODAY - timedelta(days=7), timedelta(0)))
     _seed_polls(mariadb_client, _at(FRIDAY), room=17.0)
     _seed_polls(
