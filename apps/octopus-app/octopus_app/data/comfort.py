@@ -95,6 +95,7 @@ def held_boost_start(
     (in half degrees), with the room no more than the margin below it."""
     opens, closes = window
     if after is not None:
+        # Strictly after `after`: the window's opening is inclusive.
         opens = max(opens, after + timedelta.resolution)
     previous: ThermostatPoll | None = None
     previous_boost: datetime | None = None

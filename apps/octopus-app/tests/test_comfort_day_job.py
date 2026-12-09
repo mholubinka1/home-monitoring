@@ -553,6 +553,23 @@ def test_a_held_boost_on_the_third_day_of_a_raise_window_raises(
     assert days[THURSDAY].comfort_temp == 17.5
 
 
+def test_a_raise_window_counts_calendar_days_across_a_day_with_no_row(
+    mariadb_client: MariaDBClient,
+) -> None:
+    # Given 17.0 and a Raise Window opened on Monday, no polls (so no row) on
+    # Tuesday, and a Held Boost on Wednesday at 19:00
+    _seed_stepped_comfort(mariadb_client, MONDAY, 17.0, window_opened_on=MONDAY)
+    _seed_held_boost(mariadb_client, WEDNESDAY)
+
+    # When the job runs on Thursday
+    ComfortDayJob(mariadb_client).refresh(NOW)
+
+    # Then Wednesday is still inside the window and raises
+    days = _comfort_days(mariadb_client)
+    assert TUESDAY not in days
+    assert days[WEDNESDAY].raised_at == _at(WEDNESDAY, HELD)
+
+
 def test_a_held_boost_after_the_raise_window_runs_out_opens_a_new_one(
     mariadb_client: MariaDBClient,
 ) -> None:
@@ -685,7 +702,9 @@ def test_a_boost_outside_the_comfort_window_is_not_held(
 
     ComfortDayJob(mariadb_client).refresh(NOW)
 
-    assert _comfort_days(mariadb_client)[TODAY].window_opened_on is None
+    today = _comfort_days(mariadb_client)[TODAY]
+    assert today.window_opened_on is None
+    assert today.day_kind is None
 
 
 def test_a_boost_while_hive_holds_another_target_is_not_held(
@@ -705,7 +724,9 @@ def test_a_boost_while_hive_holds_another_target_is_not_held(
 
     ComfortDayJob(mariadb_client).refresh(NOW)
 
-    assert _comfort_days(mariadb_client)[TODAY].window_opened_on is None
+    today = _comfort_days(mariadb_client)[TODAY]
+    assert today.window_opened_on is None
+    assert today.day_kind is None
 
 
 def test_there_is_no_ceiling_on_a_raise(mariadb_client: MariaDBClient) -> None:
@@ -1073,7 +1094,9 @@ def test_a_boost_after_an_offline_poll_is_not_held(
 
     ComfortDayJob(mariadb_client).refresh(NOW)
 
-    assert _comfort_days(mariadb_client)[TODAY].window_opened_on is None
+    today = _comfort_days(mariadb_client)[TODAY]
+    assert today.window_opened_on is None
+    assert today.day_kind is None
 
 
 def test_a_boost_whose_first_reading_has_no_room_temperature_still_counts(
