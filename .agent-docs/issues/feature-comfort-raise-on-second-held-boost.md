@@ -1,3 +1,5 @@
+> Work complete — PR ready to merge.
+
 # Issues: feature/comfort-raise-on-second-held-boost
 
 ## The Comfort Temperature rises only on a second Held Boost within three days
