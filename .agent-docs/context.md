@@ -256,14 +256,17 @@ _Avoid_: estimated kWh (that is metered gas converted to kWh)
 ### Thermal Model and Comfort
 
 **Comfort Temperature**:
-The room temperature the Comfort Plan holds, in half degrees: it rises 0.5 °C after a Held Boost and falls 0.5 °C after 3 Quiet Days, never below a hardcoded 16 °C. It replaced the boost median of ADR-0034, which could only rise once the room was held at it ([ADR-0040](adr/0040-comfort-temperature-steps-half-a-degree-on-held-boosts-and-quiet-days.md)).
+The room temperature the Comfort Plan holds, in half degrees: it rises 0.5 °C after a second Held Boost inside a Raise Window and falls 0.5 °C after 3 Quiet Days, never below a hardcoded 16 °C. It replaced the boost median of ADR-0034, which could only rise once the room was held at it ([ADR-0040](adr/0040-comfort-temperature-steps-half-a-degree-on-held-boosts-and-quiet-days.md), [ADR-0048](adr/0048-the-comfort-temperature-rises-only-on-a-second-held-boost-within-three-days.md)).
 _Avoid_: comfort target, target temperature (the thermostat's setting)
 
 **Boost Start**:
 The first thermostat reading of a boost, more than 10 minutes after any earlier boost reading.
 
 **Held Boost**:
-A Boost Start inside the Comfort Window while the room was being held at the Comfort Temperature and was no more than 0.5 °C below it, however warm. It is the evidence that the Comfort Temperature is too low; a Local Day gives at most one.
+A Boost Start inside the Comfort Window while the room was being held at the Comfort Temperature and was no more than 0.5 °C below it, however warm. It is the evidence that the Comfort Temperature may be too low: it sets the Quiet Day count back to 0, and opens a Raise Window or, inside one, raises the Comfort Temperature.
+
+**Raise Window**:
+The Local Day of a Held Boost that raised nothing and the 2 Local Days after it, in which a second Held Boost raises the Comfort Temperature and closes the window. A Local Day raises at most once; a Held Boost after that day's raise opens a fresh window ([ADR-0048](adr/0048-the-comfort-temperature-rises-only-on-a-second-held-boost-within-three-days.md)).
 
 **Quiet Day**:
 A Local Day on which, for at least 2 hours of the Comfort Window, the Comfort Schedule was in force, someone was home and the room read no more than 0.5 °C above the Comfort Temperature, and no boost was started in the window; readings while the thermostat was offline, or with no room temperature, count for neither. It is the evidence that the Comfort Temperature is warm enough; a day that is neither counts for nothing.

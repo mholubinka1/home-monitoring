@@ -147,6 +147,7 @@ class ComfortDayJob:
         )
         outcome = comfort.settle_day(
             previous,
+            day,
             thermostat_polls,
             window.stored_span,
             no_one_home_today,
@@ -176,4 +177,5 @@ class ComfortDayJob:
             raised_at=outcome.raised_at,
             day_kind=outcome.day_kind,
             quiet_count=outcome.quiet_count,
+            window_opened_on=outcome.window_opened_on,
         )

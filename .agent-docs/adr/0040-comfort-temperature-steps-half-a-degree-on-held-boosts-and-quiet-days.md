@@ -38,3 +38,7 @@ The upper limit added on 2026-11-26 is removed: a boost while the house holds th
 ## Note (2026-12-06): a Quiet Day needs the room near the Comfort Temperature
 
 A held minute at home now counts towards a Quiet Day only while the room reads no more than the same 0.5 °C above the Comfort Temperature, and the rule that the heating ran at some point in the window is dropped. One poll calling for heat used to be enough, so a warm day with the room far above the target, such as most of summer, could count as quiet and step the value down. That said nothing about whether the Comfort Temperature was warm enough. There is no lower bound: a room below the target with no boost is stronger evidence that it is warm enough, and minutes below comfort already report it. A poll with no room reading does not count. Heating minutes and a mean outdoor temperature were considered and declined. Both stand in for the room temperature and would need calibrating, and on a mild day a room can hold the target with the heating barely running. Quiet Days counted under the old rule stay as they are ([feature-quiet-day-room-near-comfort](../specs/feature-quiet-day-room-near-comfort.md)).
+
+## Note (2026-12-09): a raise needs a second Held Boost
+
+One Held Boost no longer raises the Comfort Temperature. It resets the Quiet Day count and opens a 3-day Raise Window, and only a second Held Boost inside that window raises it. The one-in-five settle point above no longer holds ([ADR-0048](0048-the-comfort-temperature-rises-only-on-a-second-held-boost-within-three-days.md)).

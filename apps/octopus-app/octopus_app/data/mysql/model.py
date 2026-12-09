@@ -266,8 +266,9 @@ class comfort_day(SQLBase):
     # (ADR-0034, ADR-0040). comfort_temp is the value at the start of the day;
     # boost_starts counts the day's own Boost Starts; raised_at is when a Held
     # Boost raised the day (the next day starts half a degree higher), with
-    # day_kind 'held_boost'; quiet_count is the Quiet Days counted at the end of
-    # the day. A NULL quiet_count marks a row settled by the old rule.
+    # day_kind 'raised' (old rows: 'held_boost'); window_opened_on is the first
+    # day of the Raise Window open at the end of the day, NULL if none (ADR-0048);
+    # quiet_count is the Quiet Days counted at the end of the day. A NULL quiet_count marks a row settled by the old rule.
     date = Column(Date, primary_key=True)
     comfort_temp = Column(_DOUBLE)
     boost_starts = Column(Integer, nullable=False)
@@ -277,6 +278,7 @@ class comfort_day(SQLBase):
     raised_at = Column(DateTime)
     day_kind = Column(String(20))
     quiet_count = Column(Integer)
+    window_opened_on = Column(Date)
 
 
 class room_forecast_interval(SQLBase):

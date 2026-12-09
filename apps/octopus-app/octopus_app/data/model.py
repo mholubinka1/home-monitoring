@@ -1,3 +1,4 @@
+import datetime as dt
 from dataclasses import dataclass
 from datetime import date, datetime
 from decimal import Decimal
@@ -208,6 +209,8 @@ class ComfortDayRecord:  # pylint: disable=too-many-instance-attributes
     raised_at: datetime | None = None
     day_kind: str | None = None
     quiet_count: int | None = None
+    # dt.date: the `date` field above shadows the type inside the class body.
+    window_opened_on: dt.date | None = None
 
 
 @dataclass(frozen=True)

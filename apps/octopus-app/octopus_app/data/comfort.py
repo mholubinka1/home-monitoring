@@ -1,9 +1,10 @@
 """The comfort temperature: a value that starts each day at the one in force at the
-end of the day before and steps up by half a degree after a Held Boost (ADR-0040)."""
+end of the day before and steps up by half a degree on a second Held Boost within a
+Raise Window (ADR-0040, ADR-0048)."""
 
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from math import ceil
 from typing import Literal, NamedTuple
 
@@ -26,7 +27,9 @@ QUIET_DAYS_PER_STEP = 3
 QUIET_MINUTES = 120
 
 Period = tuple[datetime, datetime | None]  # (started_at, ended_at); None is open
-DayKind = Literal["held_boost", "quiet"] | None
+DayKind = Literal["raised", "held_boost", "quiet"] | None
+# A Raise Window opened on a day stays open for that day and the two after it.
+RAISE_WINDOW_DAYS = 2
 
 
 class Tail(NamedTuple):
@@ -82,13 +85,17 @@ def held_boost_start(
     polls: Sequence[ThermostatPoll],
     comfort_temp: float,
     window: tuple[datetime, datetime],
+    after: datetime | None = None,
 ) -> datetime | None:
-    """When the first Held Boost started, if any, from the day's polls (oldest
-    first, from one boost gap before midnight) and its Comfort Window (naive UTC).
+    """When the first Held Boost started (after `after`, if given), if any, from
+    the day's polls (oldest first, from one boost gap before midnight) and its
+    Comfort Window (naive UTC).
     A Held Boost is a Boost Start (as in boost_starts) inside the window, whose
     poll just before it, at most a boost gap earlier, held the comfort temperature
     (in half degrees), with the room no more than the margin below it."""
     opens, closes = window
+    if after is not None:
+        opens = max(opens, after + timedelta.resolution)
     previous: ThermostatPoll | None = None
     previous_boost: datetime | None = None
     for poll in polls:
@@ -171,31 +178,66 @@ def start_of_next_day(row: ComfortDayRecord | None) -> tuple[float, int]:
 @dataclass(frozen=True)
 class DayOutcome:
     """What a day settles to: the comfort temperature it started at, when a Held
-    Boost raised it, its kind ('held_boost', 'quiet' or None) and the Quiet Days
-    counted at its end."""
+    Boost raised it, its kind ('raised', 'held_boost', 'quiet' or None), the Quiet
+    Days counted at its end and the day its open Raise Window opened on."""
 
     comfort_temp: float
     raised_at: datetime | None
     day_kind: DayKind
     quiet_count: int
+    window_opened_on: date | None = None
+
+
+def _walk_held_boosts(
+    polls: Sequence[ThermostatPoll],
+    comfort_temp: float,
+    window: tuple[datetime, datetime],
+    day: date,
+    inherited: date | None,
+) -> tuple[bool, datetime | None, date | None]:
+    """Walks the day's Held Boosts oldest first, each against the value in force
+    then; returns whether there was one, when the day raised, and the day the
+    Raise Window open at the end opened on. The first Held Boost with no window
+    open opens one; one while a window is open raises the day and closes it; one
+    after the raise opens a fresh one; the rest change nothing (ADR-0048)."""
+    held, raised_at, opened_on = False, None, inherited
+    value, after = comfort_temp, None
+    while (start := held_boost_start(polls, value, window, after)) is not None:
+        held, after = True, start
+        if raised_at is None and opened_on is not None:
+            raised_at, opened_on, value = start, None, value + COMFORT_STEP
+        elif opened_on is None:
+            opened_on = day
+    return held, raised_at, opened_on
 
 
 def settle_day(
     previous: ComfortDayRecord | None,
+    day: date,
     polls: Sequence[ThermostatPoll],
     window: tuple[datetime, datetime],
     no_one_home: list[Period],
 ) -> DayOutcome:
-    """The day's outcome from the stored day before it, its polls (from one boost
-    gap before midnight), its Comfort Window (naive UTC) and the no_one_home
-    periods during it."""
+    """The day's outcome from the stored day before it, the day, its polls (from
+    one boost gap before midnight), its Comfort Window (naive UTC) and the
+    no_one_home periods during it."""
     comfort_temp, quiet_count = start_of_next_day(previous)
-    raised_at = held_boost_start(polls, comfort_temp, window)
+    opened = None if previous is None else previous.window_opened_on
+    inherited = (
+        opened
+        if opened is not None and day <= opened + timedelta(days=RAISE_WINDOW_DAYS)
+        else None
+    )
+    held, raised_at, opened_on = _walk_held_boosts(
+        polls, comfort_temp, window, day, inherited
+    )
     if raised_at is not None:
-        return DayOutcome(comfort_temp, raised_at, "held_boost", 0)
+        return DayOutcome(comfort_temp, raised_at, "raised", 0, opened_on)
+    if held:
+        return DayOutcome(comfort_temp, None, "held_boost", 0, opened_on)
     if is_quiet_day(polls, comfort_temp, window, no_one_home):
-        return DayOutcome(comfort_temp, None, "quiet", quiet_count + 1)
-    return DayOutcome(comfort_temp, None, None, quiet_count)
+        return DayOutcome(comfort_temp, None, "quiet", quiet_count + 1, opened_on)
+    return DayOutcome(comfort_temp, None, None, quiet_count, opened_on)
 
 
 def counted_hours(heating_on_hours: Iterable[datetime]) -> list[int]:
