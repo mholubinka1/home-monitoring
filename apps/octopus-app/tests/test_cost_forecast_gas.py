@@ -59,8 +59,8 @@ class _RealCostForecastSource:
     def refresh_meters(self) -> None:
         pass
 
-    def get_current_billing_period(self) -> BillingPeriod:
-        return self._billing_period_client.get_current_billing_period()
+    def get_current_billing_period(self, today: date) -> BillingPeriod:
+        return self._billing_period_client.get_current_billing_period(today)
 
     def read_agile_forecast(
         self, region: str, as_of: datetime

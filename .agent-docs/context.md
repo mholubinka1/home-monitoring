@@ -153,7 +153,7 @@ _Avoid_: job log, task run
 ### Cost and Forecasting
 
 **Billing Period**:
-The tariff charge cycle an account is billed against, fetched from Octopus's GraphQL Kraken API (`account.billingOptions`) after exchanging the REST API key for a JWT via `obtainKrakenToken`. Kraken's period fields describe the statement window, so `BillingPeriod.from_billing_options` shifts them back a day; for flexible-billing accounts the end is one calendar month after the start, minus a further day (see `.agent-docs/research/octopus-billing-period-api.md`).
+The monthly window Octopus's Electricity and Gas charges cover, day X to day X-1 of the next month (the 5th to the 4th for this account), anchored on the consumption start of the charges in the latest statement that has any and rolled forward whole months to today. A statement's own from/to dates follow its issue date and drift, so they are only a fallback ([ADR-0049](adr/0049-the-billing-period-is-anchored-on-the-charges-consumption-start.md); see `.agent-docs/research/octopus-billing-period-api.md`).
 _Avoid_: billing cycle, invoice period
 
 **Product / Product Rate**:

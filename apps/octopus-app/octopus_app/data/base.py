@@ -117,8 +117,8 @@ class MonitoringClient:
     ) -> str | None:
         return self.octopus.get_electricity_tariff_code(product_code, region)
 
-    def get_current_billing_period(self) -> BillingPeriod:
-        return self._billing_period.get_current_billing_period()
+    def get_current_billing_period(self, today: date) -> BillingPeriod:
+        return self._billing_period.get_current_billing_period(today)
 
     def fetch_agile_forecast(self, region: str) -> list[AgileForecastReading]:
         return self._agile_predict.get_forecast(region)

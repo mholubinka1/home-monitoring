@@ -64,16 +64,27 @@ class BillingPeriod:
         # next month], not [day X, day X].
         return cls(
             start=adjusted_start,
-            end=_add_one_month_clamped(adjusted_start) - timedelta(days=1),
+            end=_add_months_clamped(adjusted_start, 1) - timedelta(days=1),
+        )
+
+    @classmethod
+    def from_charge_start(cls, anchor: date, today: date) -> "BillingPeriod":
+        # Latest anchor + n months (n >= 0) on or before today, each computed
+        # from the anchor's own day so clamping never drifts the cycle.
+        n = 0
+        while _add_months_clamped(anchor, n + 1) <= today:
+            n += 1
+        return cls(
+            start=_add_months_clamped(anchor, n),
+            end=_add_months_clamped(anchor, n + 1) - timedelta(days=1),
         )
 
 
-def _add_one_month_clamped(d: date) -> date:
-    year = d.year + (d.month // 12)
-    month = d.month % 12 + 1
-    last_day_of_month = calendar.monthrange(year, month)[1]
-    day = min(d.day, last_day_of_month)
-    return date(year, month, day)
+def _add_months_clamped(d: date, months: int) -> date:
+    index = d.year * 12 + d.month - 1 + months
+    year, month = divmod(index, 12)
+    month += 1
+    return date(year, month, min(d.day, calendar.monthrange(year, month)[1]))
 
 
 class Direction(Enum):

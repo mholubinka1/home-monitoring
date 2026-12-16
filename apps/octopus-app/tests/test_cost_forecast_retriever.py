@@ -55,8 +55,8 @@ class _RealCostForecastSource:
     def refresh_meters(self) -> None:
         pass
 
-    def get_current_billing_period(self) -> BillingPeriod:
-        return self._billing_period_client.get_current_billing_period()
+    def get_current_billing_period(self, today: date) -> BillingPeriod:
+        return self._billing_period_client.get_current_billing_period(today)
 
     def read_agile_forecast(
         self, region: str, as_of: datetime
@@ -701,3 +701,107 @@ def test_kraken_unreachable_leaves_a_previous_row_unchanged(
         rows = session.query(model.cost_forecast).all()
     assert len(rows) == 1
     assert rows[0].projected_total_cost == Decimal("20.00")
+
+
+@pytest.mark.parametrize(
+    ("charge_start", "as_of", "expected_period"),
+    [
+        pytest.param(
+            "2026-11-05",
+            datetime(2026, 12, 16, 9, tzinfo=UTC),
+            (date(2026, 12, 5), date(2027, 1, 4)),
+            id="winter",
+        ),
+        # 23:30 UTC on 4 Jul is 00:30 on 5 Jul in London (BST): the period has
+        # already rolled over on the Local Day, though not on the UTC date.
+        pytest.param(
+            "2026-06-05",
+            datetime(2026, 7, 4, 23, 30, tzinfo=UTC),
+            (date(2026, 7, 5), date(2026, 8, 4)),
+            id="bst-rollover",
+        ),
+    ],
+)
+@responses.activate
+def test_cost_forecast_row_carries_the_billing_period_anchored_on_the_charges_start(
+    mariadb_client: MariaDBClient,
+    charge_start: str,
+    as_of: datetime,
+    expected_period: tuple[date, date],
+) -> None:
+    # The mocked statement window (2026-12-09, from a statement issued late)
+    # must not win: the row follows the charges' start.
+    responses.add(
+        responses.POST,
+        GRAPHQL_ENDPOINT,
+        json={"data": {"obtainKrakenToken": {"token": "kraken-jwt-token"}}},
+        status=200,
+    )
+    responses.add(
+        responses.POST,
+        GRAPHQL_ENDPOINT,
+        json={
+            "data": {
+                "account": {
+                    "billingOptions": {
+                        "currentBillingPeriodStartDate": "2026-12-09",
+                        "currentBillingPeriodEndDate": None,
+                        "isFixed": False,
+                    },
+                    "bills": {
+                        "edges": [
+                            {
+                                "node": {
+                                    "transactions": {
+                                        "edges": [
+                                            {
+                                                "node": {
+                                                    "__typename": "Charge",
+                                                    "isReversed": False,
+                                                    "consumption": {
+                                                        "startDate": charge_start
+                                                    },
+                                                }
+                                            }
+                                        ]
+                                    }
+                                }
+                            }
+                        ]
+                    },
+                }
+            }
+        },
+        status=200,
+    )
+    with mariadb_client.session_write_scope() as s:
+        s.add(
+            model.agreement(
+                id="E20220101000000",
+                energy="E",
+                product_code=PRODUCT_CODE,
+                tariff_code=f"E-1R-{PRODUCT_CODE}-{REGION}",
+                valid_from=datetime(2022, 1, 1, tzinfo=UTC),
+                valid_to=None,
+            )
+        )
+        s.add(
+            model.product_rate(
+                id=f"{PRODUCT_CODE}_{REGION}_202601010000",
+                product_code=PRODUCT_CODE,
+                region=REGION,
+                valid_from=datetime(2026, 1, 1, tzinfo=UTC),
+                valid_to=None,
+                unit_rate=Decimal("20.00"),
+                standing_charge=Decimal("48.00"),
+            )
+        )
+
+    retriever = CostForecastRetriever(
+        _source(mariadb_client, [_make_electricity_meter()])
+    )
+    retriever.refresh(as_of=as_of)
+
+    with mariadb_client.session_read_scope() as session:
+        row = session.query(model.cost_forecast).one()
+    assert (row.billing_period_start, row.billing_period_end) == expected_period

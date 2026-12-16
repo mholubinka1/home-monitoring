@@ -104,7 +104,7 @@ def tile_forecast_beyond(
 class CostForecastSource(MeterSource, Protocol):
     region_code: str
 
-    def get_current_billing_period(self) -> BillingPeriod: ...
+    def get_current_billing_period(self, today: date) -> BillingPeriod: ...
 
     def read_agile_forecast(
         self, region: str, as_of: datetime
@@ -152,7 +152,9 @@ class CostForecastRetriever:
         # Refreshed every run so a newly added gas meter is picked up without a
         # container restart.
         self._client.refresh_meters()
-        billing_period = self._client.get_current_billing_period()
+        billing_period = self._client.get_current_billing_period(
+            local_day.to_local_date(as_of)
+        )
 
         # Electricity is required (a missing meter raises in _agreements);
         # gas is optional, since an electricity-only account has no gas meter.
