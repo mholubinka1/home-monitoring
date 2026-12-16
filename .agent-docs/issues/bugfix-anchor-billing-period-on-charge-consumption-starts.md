@@ -1,3 +1,5 @@
+> Work complete — PR ready to merge.
+
 # Issues: bugfix/anchor-billing-period-on-charge-consumption-starts
 
 ## Billing Period anchored on the charges' consumption start
