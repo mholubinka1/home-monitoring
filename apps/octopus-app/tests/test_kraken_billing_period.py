@@ -314,7 +314,9 @@ def test_a_reversed_charge_does_not_anchor_the_cycle() -> None:
 
 
 @responses.activate
-def test_with_no_charge_on_any_statement_the_statement_window_rule_applies() -> None:
+def test_with_no_charge_on_any_statement_the_statement_window_rule_applies(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
     _mock_token_mint()
     responses.add(
         responses.POST,
@@ -339,9 +341,11 @@ def test_with_no_charge_on_any_statement_the_statement_window_rule_applies() -> 
         status=200,
     )
 
-    billing_period = _client().get_current_billing_period(TODAY)
+    with caplog.at_level("WARNING"):
+        billing_period = _client().get_current_billing_period(TODAY)
 
     assert billing_period == BillingPeriod(date(2026, 7, 5), date(2026, 8, 4))
+    assert "statement window" in caplog.text
 
 
 @pytest.mark.parametrize(

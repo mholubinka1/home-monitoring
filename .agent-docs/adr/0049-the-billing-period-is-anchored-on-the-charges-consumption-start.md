@@ -16,4 +16,6 @@ Kraken's `currentBillingPeriodStartDate` and each statement's `fromDate`/`toDate
 
 - A mid-period price change splits a charge (01 Jul, 01 Oct). The split always starts after the cycle start, so the earliest start still lands on the cycle day.
 - The period rolls over on its own on the cycle day, before the next statement exists.
+- The anchor is assumed to sit on the true cycle day. For a cycle on the 29th–31st, a charge that Octopus clamped to a short month's end (28 Feb) would anchor the cycle on the 28th until a later statement corrects it. This account's cycle is on the 5th, so the case is latent.
+- When no recent statement has a charge, the app logs a warning and uses the statement window.
 - `cost_forecast` rows written before the fix keep their drifted periods. Only the latest row is read, so they are left as they are.

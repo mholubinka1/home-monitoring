@@ -1,4 +1,6 @@
+import logging.config
 from datetime import date
+from logging import Logger, getLogger
 from typing import Any, TypeVar
 
 import requests
@@ -8,8 +10,12 @@ from octopus_app.common.config import OctopusAPISettings
 from octopus_app.common.decorator import retry
 from octopus_app.common.exceptions import APIError
 from octopus_app.common.http import raise_for_http_error
+from octopus_app.common.logging import APP_LOGGER_NAME, config
 from octopus_app.data.octopus.model import BillingPeriod
 from octopus_app.data.octopus.transport import OCTOPUS_API_ROOT
+
+logging.config.dictConfig(config)
+logger: Logger = getLogger(APP_LOGGER_NAME)
 
 REQUEST_TIMEOUT_SECONDS = 30
 
@@ -187,6 +193,10 @@ class BillingPeriodClient:
         anchor = account.latest_charge_start()
         if anchor is not None:
             return BillingPeriod.from_charge_start(anchor, today)
+        logger.warning(
+            "No charge on the latest statements to anchor the Billing Period; "
+            "using the statement window instead"
+        )
         return BillingPeriod.from_billing_options(
             billing_options.period_start,
             billing_options.period_end,

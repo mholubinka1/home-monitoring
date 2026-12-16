@@ -10,7 +10,9 @@
 > is *issued*, so it drifted when statements came out late (07 Nov, 10 Dec). Each
 > statement's `transactions` hold `Charge` items whose `consumption.startDate` stays on
 > the real cycle day (the 5th). The Billing Period is now anchored on those starts; the
-> statement window is only the fallback. See
+> statement window is only the fallback. `account.bills` takes no ordering argument;
+> a live query on 2026-12-16 returned statements newest first (issued 12-10, 11-07,
+> 10-06, ...), which the anchor relies on. See
 > [ADR-0049](../adr/0049-the-billing-period-is-anchored-on-the-charges-consumption-start.md).
 
 ## TL;DR
