@@ -16,8 +16,8 @@ A prefactor with no change in behaviour. octopus-app's `build_tick` moves into `
 
 ### Acceptance criteria
 
-- [x] Given an app name and ntfy with a topic, when a job is Overdue at 12:05, then one push titled '<app>: jobs overdue' goes to the topic (run for octopus-app and hive-app).
-- [x] Given no ntfy, or an empty topic, when the Tick is built, then the warning 'ntfy is not configured; <app> will not send an Outage Alert.' is logged and nothing is pushed.
+- [x] Given an app name and ntfy with a topic, when a job is Overdue at 12:05, then one push titled `<app>: jobs overdue` goes to the topic (run for octopus-app and hive-app).
+- [x] Given no ntfy, or an empty topic, when the Tick is built, then the warning `ntfy is not configured; <app> will not send an Outage Alert.` is logged and nothing is pushed.
 - [x] Given octopus-app, when it starts, then its Tick is built through the shared build_tick and its jobs and pushes are unchanged.
 
 ---
