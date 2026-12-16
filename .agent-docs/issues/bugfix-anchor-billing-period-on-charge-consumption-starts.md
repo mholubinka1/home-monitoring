@@ -34,10 +34,10 @@ The anchor survives split charges, statements with no charges, reversed charges 
 
 ### Acceptance criteria
 
-- [ ] Given a statement with charges starting 2026-09-05 and 2026-10-01 and today 2026-10-20, when the billing period is fetched, then it is 2026-10-05 – 2026-11-04.
-- [ ] Given the latest statement has no charge and an older one has charges starting 2026-11-05, when the billing period is fetched on 2026-12-16, then it is 2026-12-05 – 2027-01-04.
-- [ ] Given a reversed charge starting 2026-10-20 beside charges starting 2026-11-05, when the billing period is fetched on 2026-12-16, then it is 2026-12-05 – 2027-01-04.
-- [ ] Given no statement has a charge, when the billing period is fetched, then it follows the old rule: Kraken start 2026-07-06 gives 2026-07-05 – 2026-08-04.
-- [ ] Given charges anchored on 2026-01-31, when the billing period is fetched on 2026-02-15, then it is 2026-01-31 – 2026-02-27; on 2026-03-31 it is 2026-03-31 – 2026-04-29.
+- [x] Given a statement with charges starting 2026-09-05 and 2026-10-01 and today 2026-10-20, when the billing period is fetched, then it is 2026-10-05 – 2026-11-04.
+- [x] Given the latest statement has no charge and an older one has charges starting 2026-11-05, when the billing period is fetched on 2026-12-16, then it is 2026-12-05 – 2027-01-04.
+- [x] Given a reversed charge starting 2026-10-20 beside charges starting 2026-11-05, when the billing period is fetched on 2026-12-16, then it is 2026-12-05 – 2027-01-04.
+- [x] Given no statement has a charge, when the billing period is fetched, then it follows the old rule: Kraken start 2026-07-06 gives 2026-07-05 – 2026-08-04.
+- [x] Given charges anchored on 2026-01-31, when the billing period is fetched on 2026-02-15, then it is 2026-01-31 – 2026-02-27; on 2026-03-31 it is 2026-03-31 – 2026-04-29.
 
 ---

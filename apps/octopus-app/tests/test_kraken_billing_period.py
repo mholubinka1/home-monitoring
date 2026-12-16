@@ -266,3 +266,96 @@ def test_isFixed_true_with_no_end_date_raises_rather_than_silently_falling_back(
     # -looking date instead of surfacing the anomaly.
     with pytest.raises(ValueError, match="isFixed.*true"):
         BillingPeriod.from_billing_options(date(2026, 7, 6), None, is_fixed=True)
+
+
+@responses.activate
+def test_a_mid_period_price_change_split_does_not_move_the_cycle() -> None:
+    # A price change on 01 Oct splits each fuel's charge in two; the split's
+    # later start must not become the cycle day.
+    _mock_token_mint()
+    _mock_billing_with_statements(
+        _statement(
+            _charge("2026-10-01"),
+            _charge("2026-10-01", "Gas"),
+            _charge("2026-09-05"),
+            _charge("2026-09-05", "Gas"),
+        )
+    )
+
+    billing_period = _client().get_current_billing_period(date(2026, 10, 20))
+
+    assert billing_period == BillingPeriod(date(2026, 10, 5), date(2026, 11, 4))
+
+
+@responses.activate
+def test_a_statement_without_charges_is_skipped_for_an_older_one() -> None:
+    _mock_token_mint()
+    _mock_billing_with_statements(
+        _statement({"__typename": "Payment", "title": "Direct debit"}),
+        {},  # a bill that is not a statement carries no transactions
+        _statement(_charge("2026-11-05"), _charge("2026-11-05", "Gas")),
+    )
+
+    billing_period = _client().get_current_billing_period(TODAY)
+
+    assert billing_period == BillingPeriod(date(2026, 12, 5), date(2027, 1, 4))
+
+
+@responses.activate
+def test_a_reversed_charge_does_not_anchor_the_cycle() -> None:
+    _mock_token_mint()
+    _mock_billing_with_statements(
+        _statement(_charge("2026-10-20", is_reversed=True), _charge("2026-11-05"))
+    )
+
+    billing_period = _client().get_current_billing_period(TODAY)
+
+    assert billing_period == BillingPeriod(date(2026, 12, 5), date(2027, 1, 4))
+
+
+@responses.activate
+def test_with_no_charge_on_any_statement_the_statement_window_rule_applies() -> None:
+    _mock_token_mint()
+    responses.add(
+        responses.POST,
+        GRAPHQL_ENDPOINT,
+        json={
+            "data": {
+                "account": {
+                    "billingOptions": {
+                        "currentBillingPeriodStartDate": "2026-07-06",
+                        "currentBillingPeriodEndDate": None,
+                        "isFixed": False,
+                    },
+                    "bills": {
+                        "edges": [
+                            {"node": _statement({"__typename": "Payment"})},
+                            {"node": {}},
+                        ]
+                    },
+                }
+            }
+        },
+        status=200,
+    )
+
+    billing_period = _client().get_current_billing_period(TODAY)
+
+    assert billing_period == BillingPeriod(date(2026, 7, 5), date(2026, 8, 4))
+
+
+@pytest.mark.parametrize(
+    ("today", "expected"),
+    [
+        (date(2026, 2, 15), BillingPeriod(date(2026, 1, 31), date(2026, 2, 27))),
+        (date(2026, 3, 31), BillingPeriod(date(2026, 3, 31), date(2026, 4, 29))),
+    ],
+)
+@responses.activate
+def test_a_cycle_on_the_31st_clamps_in_short_months_without_drifting(
+    today: date, expected: BillingPeriod
+) -> None:
+    _mock_token_mint()
+    _mock_billing_with_statements(_statement(_charge("2026-01-31")))
+
+    assert _client().get_current_billing_period(today) == expected
