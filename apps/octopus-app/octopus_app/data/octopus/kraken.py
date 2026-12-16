@@ -76,7 +76,8 @@ class AccountPayload(BaseModel):
     bills: BillConnection | None = None
 
     def latest_charge_start(self) -> date | None:
-        """Consumption start of a charge on the newest statement that has one."""
+        """Earliest consumption start among the non-reversed charges on the
+        newest statement that has one; None when no statement has any."""
         for bill in self.bills.edges if self.bills else []:
             if bill.node.transactions is None:
                 continue

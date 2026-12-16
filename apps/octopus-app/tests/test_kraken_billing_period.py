@@ -363,3 +363,15 @@ def test_a_cycle_on_the_31st_clamps_in_short_months_without_drifting(
     _mock_billing_with_statements(_statement(_charge("2026-01-31")))
 
     assert _client().get_current_billing_period(today) == expected
+
+
+@responses.activate
+def test_the_newest_statement_with_charges_anchors_the_cycle_over_older_ones() -> None:
+    _mock_token_mint()
+    _mock_billing_with_statements(
+        _statement(_charge("2026-11-05")), _statement(_charge("2026-10-03"))
+    )
+
+    billing_period = _client().get_current_billing_period(TODAY)
+
+    assert billing_period == BillingPeriod(date(2026, 12, 5), date(2027, 1, 4))
