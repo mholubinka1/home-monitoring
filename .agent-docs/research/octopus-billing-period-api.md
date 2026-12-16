@@ -5,6 +5,13 @@
 > charge window Octopus actually bills against — confirmed one day later on both ends
 > across 6 real bills. `BillingPeriod.from_billing_options` (`app/data/octopus/model.py`)
 > corrects for this; see `.agent-docs/specs/bugfix-billing-period-offset.md`.
+>
+> **Addendum 2 (2026-12-16)**: the statement window also follows the date the statement
+> is *issued*, so it drifted when statements came out late (07 Nov, 10 Dec). Each
+> statement's `transactions` hold `Charge` items whose `consumption.startDate` stays on
+> the real cycle day (the 5th). The Billing Period is now anchored on those starts; the
+> statement window is only the fallback. See
+> [ADR-0049](../adr/0049-the-billing-period-is-anchored-on-the-charges-consumption-start.md).
 
 ## TL;DR
 
