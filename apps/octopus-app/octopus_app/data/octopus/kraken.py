@@ -194,8 +194,9 @@ class BillingPeriodClient:
         if anchor is not None:
             return BillingPeriod.from_charge_start(anchor, today)
         logger.warning(
-            "No charge on the latest statements to anchor the Billing Period; "
-            "using the statement window instead"
+            "No usable charge (not reversed, with a consumption start) on the "
+            "latest statements to anchor the Billing Period; using the statement "
+            "window instead"
         )
         return BillingPeriod.from_billing_options(
             billing_options.period_start,
