@@ -703,12 +703,34 @@ def test_kraken_unreachable_leaves_a_previous_row_unchanged(
     assert rows[0].projected_total_cost == Decimal("20.00")
 
 
+@pytest.mark.parametrize(
+    ("charge_start", "as_of", "expected_period"),
+    [
+        pytest.param(
+            "2026-11-05",
+            datetime(2026, 12, 16, 9, tzinfo=UTC),
+            (date(2026, 12, 5), date(2027, 1, 4)),
+            id="winter",
+        ),
+        # 23:30 UTC on 4 Jul is 00:30 on 5 Jul in London (BST): the period has
+        # already rolled over on the Local Day, though not on the UTC date.
+        pytest.param(
+            "2026-06-05",
+            datetime(2026, 7, 4, 23, 30, tzinfo=UTC),
+            (date(2026, 7, 5), date(2026, 8, 4)),
+            id="bst-rollover",
+        ),
+    ],
+)
 @responses.activate
 def test_cost_forecast_row_carries_the_billing_period_anchored_on_the_charges_start(
     mariadb_client: MariaDBClient,
+    charge_start: str,
+    as_of: datetime,
+    expected_period: tuple[date, date],
 ) -> None:
-    # Kraken's statement window says 2026-12-09 (a statement issued late),
-    # but the statement's charges start on the 5th: the row must follow them.
+    # The mocked statement window (2026-12-09, from a statement issued late)
+    # must not win: the row follows the charges' start.
     responses.add(
         responses.POST,
         GRAPHQL_ENDPOINT,
@@ -737,7 +759,7 @@ def test_cost_forecast_row_carries_the_billing_period_anchored_on_the_charges_st
                                                     "__typename": "Charge",
                                                     "isReversed": False,
                                                     "consumption": {
-                                                        "startDate": "2026-11-05"
+                                                        "startDate": charge_start
                                                     },
                                                 }
                                             }
@@ -778,11 +800,8 @@ def test_cost_forecast_row_carries_the_billing_period_anchored_on_the_charges_st
     retriever = CostForecastRetriever(
         _source(mariadb_client, [_make_electricity_meter()])
     )
-    retriever.refresh(as_of=start_of_local_day(date(2026, 12, 16)) + timedelta(hours=9))
+    retriever.refresh(as_of=as_of)
 
     with mariadb_client.session_read_scope() as session:
         row = session.query(model.cost_forecast).one()
-    assert (row.billing_period_start, row.billing_period_end) == (
-        date(2026, 12, 5),
-        date(2027, 1, 4),
-    )
+    assert (row.billing_period_start, row.billing_period_end) == expected_period
